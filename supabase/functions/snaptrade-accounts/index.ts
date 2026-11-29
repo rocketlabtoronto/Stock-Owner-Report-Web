@@ -69,6 +69,7 @@ serve(async (req: Request) => {
   });
 
   const syncDeadline = Date.now() + SYNC_WAIT_MS;
+  let syncResponse: unknown;
   const holdingsOnceSynced = async (credentials: {
     userId: string;
     userSecret: string;
@@ -78,7 +79,10 @@ serve(async (req: Request) => {
       try {
         return await snaptrade.accountInformation.getUserHoldings(credentials);
       } catch (error) {
-        if (getErrorStatus(error) !== 425 || Date.now() + SYNC_RETRY_MS > syncDeadline) throw error;
+        if (getErrorStatus(error) !== 425) throw error;
+        const failure = error as { responseBody?: unknown; response?: { data?: unknown } };
+        syncResponse = failure.responseBody ?? failure.response?.data;
+        if (Date.now() + SYNC_RETRY_MS > syncDeadline) throw error;
         await new Promise((resolve) => setTimeout(resolve, SYNC_RETRY_MS));
       }
     }
@@ -98,6 +102,8 @@ serve(async (req: Request) => {
       institution_name: account?.institution_name,
       brokerage_authorization_id: account?.brokerage_authorization_id,
       brokerage: account?.brokerage,
+      holdingsSynced: account?.sync_status?.holdings?.initial_sync_completed,
+      lastHoldingsSync: account?.sync_status?.holdings?.last_successful_sync,
     }));
     logger.info("S10", "Received account list from SnapTrade", {
       userId,
@@ -163,6 +169,8 @@ serve(async (req: Request) => {
           accountId: account.id,
           accountsReady: accountsWithData.length,
           accountCount: accounts.length,
+          snaptradeResponse: syncResponse,
+          accountSyncStatus: (detailsData as { sync_status?: unknown } | null)?.sync_status,
         });
         return json(425, {
           error: "SnapTrade is still syncing this connection. Try again shortly.",
