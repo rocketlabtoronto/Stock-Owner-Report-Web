@@ -4,6 +4,7 @@ import { useAuthStore } from "stores/useAuthStore";
 import { useAppStore } from "stores/store";
 import { useWorkspaceStore } from "stores/useWorkspaceStore";
 import { supabase } from "../supabaseClient";
+import { fetchSnapTradeAccounts } from "services/snaptradeConnectionService";
 import { mapSnapTradeAccountsToSpreadsheet } from "services/snaptradeMappingService";
 import workspaceService from "services/workspaceService";
 import Backdrop from "@mui/material/Backdrop";
@@ -15,22 +16,18 @@ import CircularProgress from "@mui/material/CircularProgress";
 const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.REACT_APP_SUPABASE_ANON_KEY;
 
-async function fetchSnapTradeAccounts(userId, userSecret) {
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-    throw new Error("Missing Supabase configuration for snaptrade-accounts");
-  }
-
-  const { data, error } = await supabase.functions.invoke("snaptrade-accounts", {
-    body: { userId, userSecret },
-  });
-
-  if (error) {
-    console.error("SnapTrade accounts invoke error:", error);
-    throw new Error(`SnapTrade accounts fetch error: ${error.message || error}`);
-  }
-
-  return data;
-}
+const MESSAGES = {
+  loading: ["Loading your SnapTrade accounts…", "Hang tight while we sync your accounts."],
+  syncing: [
+    "Still syncing with your brokerage…",
+    "This can take a few minutes for a brokerage with several accounts. Please keep this page open.",
+  ],
+  success: ["SnapTrade connection complete", "Redirecting you back to Brokerages & Accounts…"],
+  error: [
+    "We couldn’t finish loading your SnapTrade accounts",
+    "Please try again or return to your accounts page.",
+  ],
+};
 
 async function disconnectSnapTradeUser(userId, userSecret) {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
@@ -58,7 +55,6 @@ export default function SnapTradeRedirect() {
 
   const upsertAccount = useAppStore((state) => state.upsertAccount);
   const setSnapTradeLastConnectedAt = useAppStore((state) => state.setSnapTradeLastConnectedAt);
-  const workspace = useWorkspaceStore((state) => state.workspace);
 
   useEffect(() => {
     async function load() {
@@ -84,7 +80,9 @@ export default function SnapTradeRedirect() {
         }
 
         didAttemptSnapTradeAccountsFetch = true;
-        const result = await fetchSnapTradeAccounts(snapTradeUserId, resolvedUserSecret);
+        const result = await fetchSnapTradeAccounts(snapTradeUserId, resolvedUserSecret, () =>
+          setStatus("syncing")
+        );
 
         const { mappedItems } = mapSnapTradeAccountsToSpreadsheet(result.accounts);
 
@@ -92,6 +90,9 @@ export default function SnapTradeRedirect() {
           upsertAccount({ Account: item.accountRaw, bank: item.bank, holdings: item.holdings });
         });
 
+        // Read when saving, not as an effect dependency: the workspace is refreshed while this
+        // page loads, and re-running would fetch a second snapshot after the first disconnects.
+        const { workspace } = useWorkspaceStore.getState();
         if (workspace?.workspace_type === "connect_brokerage") {
           try {
             await workspaceService.saveBrokerageConnection(workspace.id, mappedItems);
@@ -121,32 +122,13 @@ export default function SnapTradeRedirect() {
       }
     }
     load();
-  }, [
-    snapTradeUserId,
-    userSecret,
-    upsertAccount,
-    setSnapTradeLastConnectedAt,
-    workspace,
-    navigate,
-  ]);
+  }, [snapTradeUserId, userSecret, upsertAccount, setSnapTradeLastConnectedAt, navigate]);
 
-  const showOverlay = status === "loading" || status === "success" || status === "error";
-  const title =
-    status === "loading"
-      ? "Loading your SnapTrade accounts…"
-      : status === "success"
-      ? "SnapTrade connection complete"
-      : "We couldn’t finish loading your SnapTrade accounts";
-  const subtitle =
-    status === "loading"
-      ? "Hang tight while we sync your accounts."
-      : status === "success"
-      ? "Redirecting you back to Brokerages & Accounts…"
-      : "Please try again or return to your accounts page.";
+  const [title, subtitle] = MESSAGES[status];
 
   return (
     <Backdrop
-      open={showOverlay}
+      open
       sx={{
         color: "#0f172a",
         zIndex: (theme) => theme.zIndex.modal + 20,

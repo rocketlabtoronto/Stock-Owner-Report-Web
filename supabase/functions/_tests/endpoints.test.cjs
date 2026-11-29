@@ -171,6 +171,49 @@ test("account snapshots keep partial failures and process accounts sequentially"
   });
 });
 
+test("account snapshots wait briefly for SnapTrade's first sync, then ask the caller to retry", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const snapshot = async (syncedAfterAttempts) => {
+    const calls = [];
+    const handler = loadEndpoint("snaptrade-accounts", {
+      snaptrade: {
+        accountInformation: {
+          async listUserAccounts() {
+            return { data: [{ id: "one" }, { id: "two" }] };
+          },
+          async getUserHoldings({ accountId }) {
+            calls.push(accountId);
+            if (calls.length <= syncedAfterAttempts) throw { response: { status: 425 } };
+            return { data: ["position"] };
+          },
+          async getUserAccountDetails() {
+            return { data: {} };
+          },
+        },
+      },
+    });
+    let response;
+    handler(request("POST", { userId: "user", userSecret: "secret" })).then((value) => {
+      response = value;
+    });
+    while (!response) {
+      await new Promise((resolve) => setImmediate(resolve));
+      t.mock.timers.tick(1000);
+    }
+    return { response, calls };
+  };
+
+  const synced = await snapshot(2);
+  assert.equal(synced.response.status, 200);
+  assert.deepEqual(synced.calls, ["one", "one", "one", "two"]);
+
+  const syncing = await snapshot(Infinity);
+  assert.equal(syncing.response.status, 425);
+  assert.equal((await syncing.response.json()).syncing, true);
+  assert.equal(syncing.calls.includes("two"), false);
+  assert.ok(syncing.calls.length <= 11);
+});
+
 test("password reset email uses the generated URL and sends only after token generation succeeds", async () => {
   const calls = [];
   const fetch = async (url, options) => {

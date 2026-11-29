@@ -1,7 +1,7 @@
 type RetryOptions = { retries: number; baseDelayMs: number; retryOn: readonly number[] };
 type RetryDetails = { attempt: number; delayMs: number; status: number };
 
-function getErrorStatus(error: unknown): number | undefined {
+export function getErrorStatus(error: unknown): number | undefined {
   const candidate = error as {
     response?: { status?: number; statusCode?: number };
     status?: number;

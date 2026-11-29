@@ -94,7 +94,7 @@ Supabase links Google, Microsoft, and LinkedIn sign-ins that share an email to o
 
 1. `snaptrade-register-user-v2` registers the user and persists the credential pair in `snaptrade_users` for auditability. The browser saves the pair in `auth-storage`.
 2. `login-user` receives the browser's ID/secret, redirect URI, and broker, then returns a portal URL. It has no database credential fallback.
-3. On success, [SnapTradeRedirect](../src/layouts/SnapTradeRedirect.jsx) calls `snaptrade-accounts`. The backend fetches accounts and holdings with retry/backoff and partial-failure handling.
+3. On success, [SnapTradeRedirect](../src/layouts/SnapTradeRedirect.jsx) asks `snaptrade-accounts` for one snapshot. The backend fetches accounts and holdings with retry/backoff and partial-failure handling. SnapTrade answers holdings requests with 425 until its first sync of a new connection finishes, which can take minutes for a brokerage with several accounts. The function waits up to 30 seconds per request, then answers `425 { syncing: true }`; the browser asks again every few seconds for up to 10 minutes, so no single request outlives the Edge Function limit of 150 seconds.
 4. [snaptradeMappingService](../src/services/snaptradeMappingService.js) normalizes the payload. The redirect page upserts accounts and records the connection time.
 5. After a snapshot attempt, `disconnect-user` removes brokerage authorizations in cleanup, including when fetching fails. Cached account data stays in the browser.
 

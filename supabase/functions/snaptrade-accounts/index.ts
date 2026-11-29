@@ -4,10 +4,18 @@ import { serve } from "https://deno.land/std@0.203.0/http/server.ts";
 import { Snaptrade } from "npm:snaptrade-typescript-sdk@9.0.191";
 import { createStructuredLogger } from "../_shared/logging.ts";
 import { createJsonResponder, snaptradeCorsHeaders as corsHeaders } from "../_shared/http.ts";
-import { withRetry } from "../_shared/retry.ts";
+import { getErrorStatus, withRetry } from "../_shared/retry.ts";
 
 const json = createJsonResponder(corsHeaders);
-const retryOn = [425, 429, 500, 502, 503, 504];
+const transientStatuses = [429, 500, 502, 503, 504];
+const retryOn = [425, ...transientStatuses];
+
+// SnapTrade answers a holdings request with 425 until its first sync of a new connection
+// finishes, which can take minutes. Wait this long across the whole request, then answer 425
+// so the browser asks again instead of one request outliving the platform's 150-second limit.
+const SYNC_WAIT_MS = 30_000;
+const SYNC_RETRY_MS = 3_000;
+const SYNC_PENDING = Symbol("sync pending");
 
 serve(async (req: Request) => {
   const logger = createStructuredLogger("snaptrade-accounts");
@@ -60,6 +68,22 @@ serve(async (req: Request) => {
     consumerKey: SNAPTRADE_CONSUMER_KEY,
   });
 
+  const syncDeadline = Date.now() + SYNC_WAIT_MS;
+  const holdingsOnceSynced = async (credentials: {
+    userId: string;
+    userSecret: string;
+    accountId: string;
+  }) => {
+    for (;;) {
+      try {
+        return await snaptrade.accountInformation.getUserHoldings(credentials);
+      } catch (error) {
+        if (getErrorStatus(error) !== 425 || Date.now() + SYNC_RETRY_MS > syncDeadline) throw error;
+        await new Promise((resolve) => setTimeout(resolve, SYNC_RETRY_MS));
+      }
+    }
+  };
+
   try {
     // === Step 1: Get all accounts for the user ===
     logger.info("S9", "Fetch connected brokerage accounts for customer", { userId });
@@ -97,9 +121,13 @@ serve(async (req: Request) => {
           const response = await withRetry<{ data: unknown }>(
             () =>
               holdings
-                ? snaptrade.accountInformation.getUserHoldings(credentials)
+                ? holdingsOnceSynced(credentials)
                 : snaptrade.accountInformation.getUserAccountDetails(credentials),
-            { retries: holdings ? 6 : 4, baseDelayMs: holdings ? 1000 : 800, retryOn },
+            {
+              retries: holdings ? 6 : 4,
+              baseDelayMs: holdings ? 1000 : 800,
+              retryOn: holdings ? transientStatuses : retryOn,
+            },
             (retry) =>
               logger.warn("S8", "Retry SnapTrade call after transient upstream error", {
                 label: `${kind}:${account.id}`,
@@ -108,6 +136,7 @@ serve(async (req: Request) => {
           );
           return response.data;
         } catch (error) {
+          if (holdings && getErrorStatus(error) === 425) return SYNC_PENDING;
           const message = error instanceof Error ? error.message : String(error);
           logger.error(
             holdings ? "S13" : "S14",
@@ -128,6 +157,18 @@ serve(async (req: Request) => {
         fetchData("holdings"),
         fetchData("details"),
       ]);
+      if (holdingsData === SYNC_PENDING) {
+        logger.info("S15", "SnapTrade is still syncing this connection; ask the caller to retry", {
+          userId,
+          accountId: account.id,
+          accountsReady: accountsWithData.length,
+          accountCount: accounts.length,
+        });
+        return json(425, {
+          error: "SnapTrade is still syncing this connection. Try again shortly.",
+          syncing: true,
+        });
+      }
       accountsWithData.push({
         id: account.id,
         name: account.name,
