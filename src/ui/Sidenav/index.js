@@ -6,18 +6,13 @@ import Button from "@mui/material/Button";
 import SidenavItem from "ui/Sidenav/SidenavItem";
 import SidenavRoot from "ui/Sidenav/SidenavRoot";
 import { useCustomController, setMiniSidenav } from "context";
-import { useAuthStore } from "stores/useAuthStore";
-import { useAppStore } from "stores/store";
+import { signOut, useAccount } from "stores/useSessionStore";
 
 function Sidenav({ routes }) {
   const [{ miniSidenav }, dispatch] = useCustomController();
   const { pathname } = useLocation();
   const itemName = pathname.split("/")[1];
-  const user = useAuthStore((state) => state.user);
-  const clearUser = useAuthStore((state) => state.clearUser);
-  const hasBrokerageConnected = useAppStore(
-    (state) => Array.isArray(state.accounts) && state.accounts.length > 0
-  );
+  const isSignedIn = useAccount().status === "signedIn";
 
   useEffect(() => {
     const handleResize = () => setMiniSidenav(dispatch, window.innerWidth < 1200);
@@ -26,9 +21,9 @@ function Sidenav({ routes }) {
     return () => window.removeEventListener("resize", handleResize);
   }, [dispatch, pathname]);
 
-  const handleSignOut = () => {
-    clearUser();
-    window.location.href = "/login";
+  const handleSignOut = async () => {
+    const { endedSubscriptionLogin } = await signOut();
+    if (endedSubscriptionLogin) window.location.href = "/login";
   };
 
   return (
@@ -43,7 +38,7 @@ function Sidenav({ routes }) {
           ))}
       </List>
       <div style={{ flexGrow: 1 }} />
-      {(user || hasBrokerageConnected) && (
+      {isSignedIn && (
         <div style={{ padding: "12px 16px", marginTop: "auto" }}>
           <Button
             onClick={handleSignOut}

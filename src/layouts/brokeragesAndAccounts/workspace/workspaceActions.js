@@ -7,7 +7,9 @@ export const ACTION_TO_WORKSPACE_TYPE = {
 
 export function setPendingWorkspaceAction(action) {
   try {
-    sessionStorage.setItem(PENDING_ACTION_KEY, action);
+    // Sign-in started from the header has no action to resume, and must not resume an older one.
+    if (action) sessionStorage.setItem(PENDING_ACTION_KEY, action);
+    else sessionStorage.removeItem(PENDING_ACTION_KEY);
   } catch {
     // sessionStorage unavailable — the user simply lands on the dashboard after sign-in.
   }

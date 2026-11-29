@@ -2,7 +2,7 @@ import { supabase } from "../supabaseClient";
 import workspaceService from "./workspaceService";
 
 jest.mock("../supabaseClient", () => ({
-  supabase: { auth: { signInWithOAuth: jest.fn() } },
+  supabase: { auth: { signInWithOAuth: jest.fn(), signOut: jest.fn() } },
 }));
 
 const redirectTo = "https://app.stockownerreport.com/auth/callback";
@@ -39,4 +39,9 @@ test("unsupported providers are rejected before starting OAuth", () => {
     "Unsupported sign-in provider"
   );
   expect(supabase.auth.signInWithOAuth).not.toHaveBeenCalled();
+});
+
+test("signing out ends this browser's session without signing out the user's other devices", () => {
+  workspaceService.signOut();
+  expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
 });

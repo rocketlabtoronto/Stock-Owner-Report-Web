@@ -65,7 +65,7 @@ Amounts are shown in the currency the company reports in, never converted. U.S. 
 
 `public.users` has RLS enabled with no policies and no anon/authenticated grants (see the `lock_down_public_tables` migration), so [Login](../src/layouts/login/login.jsx) cannot query it directly. It instead calls the `authenticate-user` Edge Function, which uses the service role to look up the row, decrypt the stored password for comparison, and check subscription validity from `subscription_interval` and `last_payment_at`. The function returns the user row (minus `password_hash`) on success, or `subscriptionExpired`/`expiresAt` so the client can render the renew CTA with the viewer's own locale/timezone.
 
-[useAuthStore](../src/stores/useAuthStore.js) keeps the application `user` in memory. It persists only `snapTradeUserId` and `snapUserSecret` in `auth-storage`. Both logout entry points clear the session user and redirect to `/login`, preserving the account and SnapTrade caches. [supabaseClient](../src/supabaseClient.ts) sets `auth.persistSession: false`; Supabase Auth listeners do not bootstrap this application's login state.
+[useAuthStore](../src/stores/useAuthStore.js) keeps the application `user` in memory. It persists only `snapTradeUserId` and `snapUserSecret` in `auth-storage`. Signing out clears that user and preserves the account and SnapTrade caches (see [Account status in the header](#account-status-in-the-header)). [supabaseClient](../src/supabaseClient.ts) persists a Supabase Auth session for workspace sign-in only; its listeners never set this `user`, so signing in with a provider does not unlock the full reports.
 
 Password reset follows this sequence:
 
@@ -73,6 +73,20 @@ Password reset follows this sequence:
 2. That function requests a link from `create-and-get-tokenized-url`, which upserts a 30-minute token in `password_reset_tokens` and returns `${APP_BASE_URL}/set-password?token=...`.
 3. Postmark sends the link. [setPassword](../src/layouts/setPassword/setPassword.jsx) validates/encrypts the new password and calls `set-password-with-token`.
 4. The backend validates the token and expiry, updates `users.password_hash`, and consumes the token. `mode=activation` changes the first-time setup copy.
+
+## Account status in the header
+
+[AccountControls](../src/ui/Navbars/DashboardNavbar/AccountControls.jsx), at the top right of [DashboardNavbar](../src/ui/Navbars/DashboardNavbar/index.js), states the sign-in status in words on every page that has the header:
+
+- **Checking session** shows a placeholder the size of the controls, never the signed-out controls. It appears only while Supabase Auth needs the network to answer, for example to refresh an expired token.
+- **Signed out** shows that label and **Sign in**, which opens the workspace [SignInModal](../src/layouts/brokeragesAndAccounts/workspace/SignInModal.jsx) (see [Workspaces](#workspaces-sign-in-excel-upload-and-brokerage-connections)) with no action to resume, so the user lands on the dashboard after signing in.
+- **Signed in** shows **Signed in as** with the display name, or the email when the provider supplies no name (Microsoft is asked only for the email scope), and **Signed in with Google**, **Microsoft**, or **LinkedIn**. The account menu repeats this in full, including the email, and holds **Sign out**.
+
+The Supabase Auth session is the source of truth. [useSessionStore](../src/stores/useSessionStore.js) subscribes to `onAuthStateChange` from [index.js](../src/index.js), before the first render, and mirrors every report: the initial session, sign-in, token refresh, sign-out, an expired or revoked session, and the same events from other tabs. A session that ends also clears the workspace in [useWorkspaceStore](../src/stores/useWorkspaceStore.js), so the next Upload a Portfolio or Connect a Brokerage asks for sign-in again. The subscription login above counts as signed in and has no provider; when both exist, the Supabase session is the one displayed.
+
+Supabase links Google, Microsoft, and LinkedIn sign-ins that share an email to one user, and `app_metadata.provider` names only the first provider linked, so it is not used. [sessionAccount.js](../src/utils/sessionAccount.js) takes the identity whose subject matches `user_metadata`, which Supabase overwrites with the claims of the identity used at each sign-in. It remembers the answer against the session id (`sor_session_provider` in `localStorage`), because a later sign-in on another device changes that metadata for this session too. The label is omitted when the provider cannot be determined or is not one of the three.
+
+**Sign out** (`signOut` in `useSessionStore`) is offered by the account menu and, while signed in, by the sidebar button. It ends the Supabase session in this browser only (`scope: "local"`) and clears the subscription `user`. It keeps the cached accounts and SnapTrade credentials. Ending a subscription login returns to `/login`, the page it is made from, as before; otherwise the user stays on the page and the header shows **Signed out**.
 
 ## SnapTrade
 

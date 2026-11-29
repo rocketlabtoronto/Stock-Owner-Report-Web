@@ -18,8 +18,8 @@ const PROVIDER_BUTTONS = [
   { key: "linkedin", label: "Sign in with LinkedIn", logo: "/logos/linkedin.svg" },
 ];
 
-// Shown when the signed-out user clicks Upload a Portfolio or Connect a
-// Brokerage. The chosen action resumes automatically once sign-in completes
+// Shown when a signed-out user clicks Sign in in the header, or Upload a Portfolio or Connect a
+// Brokerage. A chosen action resumes automatically once sign-in completes
 // (see workspaceActions.js and AuthCallback.jsx).
 export default function SignInModal({ open, onClose, pendingAction }) {
   const [error, setError] = React.useState("");
@@ -155,5 +155,5 @@ export default function SignInModal({ open, onClose, pendingAction }) {
 SignInModal.propTypes = {
   open: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
-  pendingAction: PropTypes.oneOf(["upload", "brokerage"]).isRequired,
+  pendingAction: PropTypes.oneOf(["upload", "brokerage"]),
 };

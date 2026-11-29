@@ -64,8 +64,15 @@ const workspaceService = {
     return supabase.auth.getSession();
   },
 
+  // Reports the session on page load and whenever it changes: sign-in, token refresh, sign-out,
+  // expiry, and the same events from other tabs.
+  onAuthStateChange(callback) {
+    return supabase.auth.onAuthStateChange(callback);
+  },
+
+  // Ends the session in this browser only; the user's other devices stay signed in.
   signOut() {
-    return supabase.auth.signOut();
+    return supabase.auth.signOut({ scope: "local" });
   },
 
   resolveWorkspace() {
