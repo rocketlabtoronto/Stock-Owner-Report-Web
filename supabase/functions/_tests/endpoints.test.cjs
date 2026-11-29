@@ -115,6 +115,20 @@ test("password endpoints preserve origin rejection and preflight policies", asyn
   );
 });
 
+test("SnapTrade registration accepts origins configured in ALLOWED_ORIGINS", async () => {
+  const devOrigin = "https://stock-owner-report-dev.vercel.app";
+  const handler = loadEndpoint("snaptrade-register-user-v2", {
+    env: { ALLOWED_ORIGINS: devOrigin },
+  });
+  const allowedOrigin = async (origin) =>
+    (await handler(request("OPTIONS", undefined, { origin }))).headers.get(
+      "access-control-allow-origin"
+    );
+  assert.equal(await allowedOrigin(devOrigin), devOrigin);
+  assert.equal(await allowedOrigin("https://stockownerreport.com"), "https://stockownerreport.com");
+  assert.equal(await allowedOrigin("https://attacker.test"), "https://app.stockownerreport.com");
+});
+
 test("account snapshots keep partial failures and process accounts sequentially", async () => {
   const calls = [];
   const handler = loadEndpoint("snaptrade-accounts", {

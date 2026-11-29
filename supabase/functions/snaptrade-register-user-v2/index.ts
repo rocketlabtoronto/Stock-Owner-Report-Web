@@ -6,6 +6,7 @@ import { createStructuredLogger } from "../_shared/logging.ts";
 import {
   createCorsHeaders,
   createJsonResponder,
+  parseAllowedOrigins,
   parseBody,
   snaptradeCorsHeaders,
 } from "../_shared/http.ts";
@@ -17,6 +18,7 @@ const ALLOWED_ORIGINS = new Set([
   "https://stockownerreport.com",
   "https://www.stockownerreport.com",
   "http://localhost:3000",
+  ...parseAllowedOrigins(Deno.env.get("ALLOWED_ORIGINS")),
 ]);
 
 const getCorsHeaders = createCorsHeaders(
