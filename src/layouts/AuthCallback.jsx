@@ -7,13 +7,19 @@ import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import workspaceService, { applyWorkspaceAccountsToStore } from "services/workspaceService";
 import { useWorkspaceStore } from "stores/useWorkspaceStore";
-import { ACTION_TO_WORKSPACE_TYPE, takePendingWorkspaceAction } from "./brokeragesAndAccounts/workspace/workspaceActions";
+import {
+  ACTION_TO_WORKSPACE_TYPE,
+  CHECKOUT_PATH,
+  SUBSCRIBE_ACTION,
+  takePendingWorkspaceAction,
+} from "./brokeragesAndAccounts/workspace/workspaceActions";
 import CreateWorkspaceModal from "./brokeragesAndAccounts/workspace/CreateWorkspaceModal";
 
 // Lands here after Google/Microsoft/LinkedIn sign-in. Resolves the caller's
 // existing workspace (by email) or collects the workspace type for a new one,
 // then returns to the dashboard and resumes whichever action (Upload a
-// Portfolio / Connect a Brokerage) started the sign-in.
+// Portfolio / Connect a Brokerage) started the sign-in. Sign-in started by
+// Subscribe continues to checkout instead.
 export default function AuthCallback() {
   const navigate = useNavigate();
   const setWorkspace = useWorkspaceStore((state) => state.setWorkspace);
@@ -40,6 +46,16 @@ export default function AuthCallback() {
           setWorkspace(result.workspace);
           const holdings = await workspaceService.getWorkspaceHoldings(result.workspace.id);
           applyWorkspaceAccountsToStore(holdings?.accounts);
+        }
+
+        // Checkout needs only the account. A new user chooses a workspace type when they
+        // first add holdings, not on the way to paying.
+        if (pendingAction === SUBSCRIBE_ACTION) {
+          navigate(CHECKOUT_PATH, { replace: true });
+          return;
+        }
+
+        if (result.workspace) {
           navigate("/brokeragesAndAccounts", { replace: true, state: { continueAction: pendingAction } });
           return;
         }

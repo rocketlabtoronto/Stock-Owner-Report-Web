@@ -1,13 +1,19 @@
 import { useState } from "react";
 import PropTypes from "prop-types";
+import { useNavigate } from "react-router-dom";
 import { Box, Button, Card, Menu, MenuItem } from "@mui/material";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
 import CustomBox from "components/CustomBox";
 import CustomTypography from "components/CustomTypography";
 import DashboardLayout from "ui/LayoutContainers/DashboardLayout";
 import DashboardNavbar from "ui/Navbars/DashboardNavbar";
-import { useAuthStore } from "stores/useAuthStore";
+import SignInModal from "layouts/brokeragesAndAccounts/workspace/SignInModal";
+import {
+  CHECKOUT_PATH,
+  SUBSCRIBE_ACTION,
+} from "layouts/brokeragesAndAccounts/workspace/workspaceActions";
 import { useAppStore } from "stores/store";
+import { useAccount, useSubscription } from "stores/useSessionStore";
 import { useWorkspaceStore } from "stores/useWorkspaceStore";
 import workspaceService from "services/workspaceService";
 import {
@@ -27,12 +33,23 @@ const exporters = {
 
 export default function FinancialStatement({ report }) {
   const [exportAnchor, setExportAnchor] = useState(null);
+  // null while closed; otherwise the action to resume after sign-in (undefined for none).
+  const [signIn, setSignIn] = useState(null);
+  const navigate = useNavigate();
   const { loading, aggregatedData, allAccountsWithLogos, selectedAccount, selectAccount, reload } =
     useFinancialStatement(report);
-  const user = useAuthStore((state) => state.user);
+  const signedIn = useAccount().status === "signedIn";
+  // Guests and accounts without a subscription see the first rows only. Nothing is hidden
+  // while the subscription is still being checked, so subscribers never see the paywall flash.
+  const needsSubscription = useSubscription().status === "none";
   const workspace = useWorkspaceStore((state) => state.workspace);
   const hasRows = aggregatedData.rows.length > 0;
   const closeExportMenu = () => setExportAnchor(null);
+  // Signed-in users go straight to checkout; everyone else signs in first and is returned to it.
+  const handleSubscribe = () => {
+    if (signedIn) navigate(CHECKOUT_PATH);
+    else setSignIn({ pendingAction: SUBSCRIBE_ACTION });
+  };
   const exportReport = (exporter) => {
     exporter({
       title: report.title,
@@ -168,7 +185,12 @@ export default function FinancialStatement({ report }) {
             <ProRataTable
               loading={loading}
               data={aggregatedData}
-              paywall={{ enabled: hasRows && !user?.email, registerPath: "/billing" }}
+              paywall={{
+                enabled: hasRows && needsSubscription,
+                signedIn,
+                onSignIn: () => setSignIn({}),
+                onSubscribe: handleSubscribe,
+              }}
               editable={canEditShares}
               onSaveQuantity={handleSaveQuantity}
               onRetry={reload}
@@ -176,6 +198,9 @@ export default function FinancialStatement({ report }) {
           </Box>
         </Card>
       </CustomBox>
+      {signIn && (
+        <SignInModal open onClose={() => setSignIn(null)} pendingAction={signIn.pendingAction} />
+      )}
     </DashboardLayout>
   );
 }

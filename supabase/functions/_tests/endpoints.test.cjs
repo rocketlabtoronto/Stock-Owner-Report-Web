@@ -271,26 +271,46 @@ test("Stripe checks signatures before event processing and preserves raw request
   assert.equal(invalid.status, 400);
 });
 
-test("paid invoices retain user upsert and activation email behavior", async () => {
-  let payload;
-  let message;
-  const handler = loadEndpoint("stripe-webhook", {
-    constructEvent: async () => ({
-      type: "invoice.payment_succeeded",
-      data: {
-        object: {
-          customer_email: " USER@EXAMPLE.TEST ",
-          customer_phone: " 123 ",
-          lines: { data: [{ description: "Plan - Monthly" }] },
-        },
+test("paid invoices record the subscription on the subscribing account without an activation email", async () => {
+  const signedInRow = { email: "user@example.test", last_payment_at: "2026-01-01T00:00:00" };
+  const renewedRow = {
+    email: "account@example.test",
+    stripe_customer_id: "cus_renewal",
+    subscription_interval: "month",
+  };
+  const upserts = [];
+  const invoice = (customer, customer_email) => ({
+    type: "invoice.payment_succeeded",
+    data: {
+      object: {
+        customer,
+        customer_email,
+        customer_phone: " 123 ",
+        lines: { data: [{ description: "Plan - Monthly" }] },
       },
-    }),
+    },
+  });
+  const events = [
+    invoice("cus_new", " USER@EXAMPLE.TEST "),
+    invoice("cus_renewal", "changed-in-stripe@example.test"),
+  ];
+  const handler = loadEndpoint("stripe-webhook", {
+    constructEvent: async () => events.shift(),
     createClient: () => ({
       from: (table) => {
         assert.equal(table, "users");
         return {
+          select: () => ({
+            eq: (column, value) => ({
+              maybeSingle: async () => ({
+                data:
+                  [signedInRow, renewedRow].find((row) => row[column] === value) ?? null,
+                error: null,
+              }),
+            }),
+          }),
           upsert: (value, options) => {
-            payload = value;
+            upserts.push(value);
             assert.deepEqual(options, { onConflict: "email" });
             return {
               select: () => ({ single: async () => ({ data: { id: "user" }, error: null }) }),
@@ -299,20 +319,49 @@ test("paid invoices retain user upsert and activation email behavior", async () 
         };
       },
     }),
-    fetch: async (url, options) => {
-      if (url.includes("/create-and-get-tokenized-url"))
-        return Response.json({ tokenizedUrl: "https://app.example.test/set-password?token=test" });
-      message = JSON.parse(options.body);
-      return Response.json({ sent: true });
-    },
+    fetch: async () => assert.fail("No activation email or password link is requested"),
   });
-  const response = await handler(request("POST", {}, { "stripe-signature": "signature" }));
-  assert.equal(response.status, 200);
-  assert.equal(payload.email, "user@example.test");
-  assert.equal(payload.phone, "123");
-  assert.equal(payload.subscription_interval, "month");
-  assert.equal(message.To, "user@example.test");
-  assert.match(message.HtmlBody, /token=test&mode=activation/);
+
+  const first = await handler(request("POST", {}, { "stripe-signature": "signature" }));
+  assert.equal(first.status, 200);
+  assert.equal(upserts[0].email, "user@example.test");
+  assert.equal(upserts[0].phone, "123");
+  assert.equal(upserts[0].subscription_interval, "month");
+  assert.equal(upserts[0].stripe_customer_id, "cus_new");
+
+  const renewal = await handler(request("POST", {}, { "stripe-signature": "signature" }));
+  assert.equal(renewal.status, 200);
+  assert.equal(upserts[1].email, "account@example.test");
+  assert.equal(upserts[1].stripe_customer_id, "cus_renewal");
+});
+
+test("get-subscription reports a paid, unexpired subscription for the signed-in account only", async () => {
+  const user = { id: "u1", email: "owner@example.test", app_metadata: { provider: "google" } };
+  const lastMonth = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString();
+  const longAgo = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+  const subscriptionFor = async (row) => {
+    const handler = loadEndpoint("get-subscription", {
+      createClient: () => fakeWorkspaceClient({ user, data: { users: row ? [row] : [] } }),
+    });
+    const response = await handler(authedRequest("GET"));
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const paid = { email: user.email, stripe_customer_id: "cus_1", subscription_interval: "month" };
+
+  const active = await subscriptionFor({ ...paid, last_payment_at: lastMonth });
+  assert.equal(active.subscribed, true);
+  assert.ok(new Date(active.expiresAt) > new Date());
+  assert.equal((await subscriptionFor({ ...paid, last_payment_at: longAgo })).subscribed, false);
+  // Signing in creates a row with a timestamp but no payment.
+  const signedInOnly = { email: user.email, last_payment_at: lastMonth, subscription_interval: null };
+  assert.equal((await subscriptionFor(signedInOnly)).subscribed, false);
+  assert.equal((await subscriptionFor(null)).subscribed, false);
+
+  const signedOut = await loadEndpoint("get-subscription", {
+    createClient: () => fakeWorkspaceClient({}),
+  })(new Request("https://functions.example.test", { method: "GET" }));
+  assert.equal(signedOut.status, 401);
 });
 
 // Mirrors src/services/encryptionService.js so test fixtures decrypt correctly

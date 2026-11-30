@@ -6,7 +6,7 @@ This is the implementation guide for the dashboard's business rules and integrat
 
 [routes.js](../src/routes.js) lazy-loads React pages. [public/index.html](../public/index.html) sends `/` and `/index.html` to the [landing page](../public/landing_page.html). Within React, default and unknown paths redirect to `/brokeragesAndAccounts`.
 
-Dashboard routes are public. Financial statements show guests five rows, blur the rest, and link to billing. Logged-in users see the full report. Login checks subscription dates before establishing a session.
+Dashboard routes are public. Financial statements show the first five rows and blur the rest for anyone without a subscription, signed in or not, and offer **Subscribe**. A signed-in account with a paid, unexpired subscription sees the full report (see [Sign-in and subscriptions](#sign-in-and-subscriptions)).
 
 ## Accounts and statements
 
@@ -61,18 +61,22 @@ When a report has nothing to chart at all, it shows a designed state ([ReportEmp
 
 Amounts are shown in the currency the company reports in, never converted. U.S. listings are in U.S. dollars (`$1,234`). TSX companies are in the currency Atlantis reports for them: usually Canadian dollars (`CA$1,234`), but some TSX companies (Shopify, for example) report in U.S. dollars and are labelled USD. [reportCurrency.js](../src/utils/reportCurrency.js) owns the formatting and the rules the table and exports share: the Currency column, one total row per currency (`Total (CAD)`, `Total (USD)`) so different currencies are never added together, and the fine print below the table naming the report's currencies and crediting Atlantis Data Solutions.
 
-## Login and password lifecycle
+## Sign-in and subscriptions
 
-`public.users` has RLS enabled with no policies and no anon/authenticated grants (see the `lock_down_public_tables` migration), so [Login](../src/layouts/login/login.jsx) cannot query it directly. It instead calls the `authenticate-user` Edge Function, which uses the service role to look up the row, decrypt the stored password for comparison, and check subscription validity from `subscription_interval` and `last_payment_at`. The function returns the user row (minus `password_hash`) on success, or `subscriptionExpired`/`expiresAt` so the client can render the renew CTA with the viewer's own locale/timezone.
+There is one account and one way to get it: signing in with Google, Microsoft, or LinkedIn through Supabase Auth, from [SignInModal](../src/layouts/brokeragesAndAccounts/workspace/SignInModal.jsx). The first sign-in creates the account. There are no passwords and no separate subscription login, sign-up, or activation email. An account is identified by its email, which is also what a workspace and a subscription belong to.
 
-[useAuthStore](../src/stores/useAuthStore.js) keeps the application `user` in memory. It persists only `snapTradeUserId` and `snapUserSecret` in `auth-storage`. Signing out clears that user and preserves the account and SnapTrade caches (see [Account status in the header](#account-status-in-the-header)). [supabaseClient](../src/supabaseClient.ts) persists a Supabase Auth session for workspace sign-in only; its listeners never set this `user`, so signing in with a provider does not unlock the full reports.
+**Subscription status.** `public.users` holds one row per email and has RLS enabled with no policies and no anon/authenticated grants (see the `lock_down_public_tables` migration), so the browser asks the `get-subscription` Edge Function, which resolves the caller from the Supabase Auth token. An account is subscribed when its row carries a `stripe_customer_id` and `subscription_interval`/`last_payment_at` have not expired. The `stripe_customer_id` matters because signing in also creates a row (the `handle_new_user` trigger on `auth.users`); that row has never paid, and the trigger no longer stamps `last_payment_at`. [useSessionStore](../src/stores/useSessionStore.js) checks once per signed-in account, with the token from the auth event, and keeps the answer in memory. `useSubscription` reports `loading`, `subscribed`, or `none`; the reports apply the paywall only on `none`, so a subscriber never sees it flash while the check is in flight.
 
-Password reset follows this sequence:
+**Subscribe.** The paywall on the reports offers **Subscribe**, and `/billing` is checkout ([Billing](../src/layouts/billing/index.js)):
 
-1. [sendPasswordReset](../src/layouts/sendPasswordReset/sendPasswordReset.jsx) calls `send-password-reset-link-email`.
-2. That function requests a link from `create-and-get-tokenized-url`, which upserts a 30-minute token in `password_reset_tokens` and returns `${APP_BASE_URL}/set-password?token=...`.
-3. Postmark sends the link. [setPassword](../src/layouts/setPassword/setPassword.jsx) validates/encrypts the new password and calls `set-password-with-token`.
-4. The backend validates the token and expiry, updates `users.password_hash`, and consumes the token. `mode=activation` changes the first-time setup copy.
+1. A signed-in user goes straight to `/billing`. A signed-out user gets the same SignInModal with the `subscribe` action; [AuthCallback](../src/layouts/AuthCallback.jsx) then continues to `/billing` instead of the dashboard, and does not ask a new account to choose a workspace on the way to paying.
+2. Billing embeds the environment-configured Stripe pricing table with `customer-email` set to the account's email. Stripe fixes that email in checkout, which is what links the payment to the account. A signed-out visitor is asked to sign in, and a subscribed account sees its subscription instead of a second checkout.
+3. `stripe-webhook` verifies signatures, processes `invoice.payment_succeeded`, and upserts the subscription in `public.users` by email with the invoice's Stripe customer id. A renewal is matched by that customer id first, so it reaches the same account even if the customer's Stripe email changes.
+4. The Stripe Dashboard's Pricing Table **Confirmation page** setting must redirect back to `<APP_BASE_URL>/billing?session_id={CHECKOUT_SESSION_ID}` for both the Dev and Prod pricing tables. The webhook arrives separately, so with `session_id` present Billing polls `get-subscription` and shows "Activating your subscription…" instead of offering checkout again; once active it shows the subscription.
+
+[useAuthStore](../src/stores/useAuthStore.js) now holds only this browser's SnapTrade credential pair (`snapTradeUserId`, `snapUserSecret`), persisted in `auth-storage`.
+
+The password endpoints (`authenticate-user`, `send-password-reset-link-email`, `create-and-get-tokenized-url`, `set-password-with-token`), `users.password_hash`, and `password_reset_tokens` belong to the retired email-and-password login. The frontend no longer calls them; they are kept under the rule at the end of this document until they are removed deliberately.
 
 ## Account status in the header
 
@@ -82,11 +86,11 @@ Password reset follows this sequence:
 - **Signed out** shows that label and **Sign in**, which opens the workspace [SignInModal](../src/layouts/brokeragesAndAccounts/workspace/SignInModal.jsx) (see [Workspaces](#workspaces-sign-in-excel-upload-and-brokerage-connections)) with no action to resume, so the user lands on the dashboard after signing in.
 - **Signed in** shows **Signed in as** with the display name, or the email when the provider supplies no name (Microsoft is asked only for the email scope), and **Signed in with Google**, **Microsoft**, or **LinkedIn**. The account menu repeats this in full, including the email, and holds **Sign out**.
 
-The Supabase Auth session is the source of truth. [useSessionStore](../src/stores/useSessionStore.js) subscribes to `onAuthStateChange` from [index.js](../src/index.js), before the first render, and mirrors every report: the initial session, sign-in, token refresh, sign-out, an expired or revoked session, and the same events from other tabs. A session that ends also clears the workspace in [useWorkspaceStore](../src/stores/useWorkspaceStore.js), so the next Upload a Portfolio or Connect a Brokerage asks for sign-in again. The subscription login above counts as signed in and has no provider; when both exist, the Supabase session is the one displayed.
+The Supabase Auth session is the source of truth. [useSessionStore](../src/stores/useSessionStore.js) subscribes to `onAuthStateChange` from [index.js](../src/index.js), before the first render, and mirrors every report: the initial session, sign-in, token refresh, sign-out, an expired or revoked session, and the same events from other tabs. A session that ends also clears the workspace in [useWorkspaceStore](../src/stores/useWorkspaceStore.js), so the next Upload a Portfolio or Connect a Brokerage asks for sign-in again.
 
 Supabase links Google, Microsoft, and LinkedIn sign-ins that share an email to one user, and `app_metadata.provider` names only the first provider linked, so it is not used. [sessionAccount.js](../src/utils/sessionAccount.js) takes the identity whose subject matches `user_metadata`, which Supabase overwrites with the claims of the identity used at each sign-in. It remembers the answer against the session id (`sor_session_provider` in `localStorage`), because a later sign-in on another device changes that metadata for this session too. The label is omitted when the provider cannot be determined or is not one of the three.
 
-**Sign out** (`signOut` in `useSessionStore`) is offered by the account menu and, while signed in, by the sidebar button. It ends the Supabase session in this browser only (`scope: "local"`) and clears the subscription `user`. It keeps the cached accounts and SnapTrade credentials. Ending a subscription login returns to `/login`, the page it is made from, as before; otherwise the user stays on the page and the header shows **Signed out**.
+**Sign out** (`signOut` in `useSessionStore`) is offered by the account menu and, while signed in, by the sidebar button. It ends the Supabase session in this browser only (`scope: "local"`), which also ends access to a subscription until the next sign-in. It keeps the cached accounts and SnapTrade credentials. The user stays on the page and the header shows **Signed out**.
 
 ## SnapTrade
 
@@ -102,9 +106,9 @@ Rejected stored credentials produce an error and remain stored; do not silently 
 
 ## Workspaces: sign-in, Excel upload, and brokerage connections
 
-A **workspace** is the record that remembers a user's accounts/holdings across sessions, independent of the subscription login above. [BrokeragesAndAccounts](../src/layouts/brokeragesAndAccounts/index.js) places **Upload a Portfolio** beside **Connect a Brokerage**; both require sign-in and a workspace before they proceed.
+A **workspace** is the record that remembers a user's accounts/holdings across sessions. [BrokeragesAndAccounts](../src/layouts/brokeragesAndAccounts/index.js) places **Upload a Portfolio** beside **Connect a Brokerage**; both require sign-in and a workspace before they proceed.
 
-1. Clicking either button calls `openForAction`, which checks [useWorkspaceStore](../src/stores/useWorkspaceStore.js). With no workspace, it stores the intended action in `sessionStorage` ([workspaceActions.js](../src/layouts/brokeragesAndAccounts/workspace/workspaceActions.js)) and opens [SignInModal](../src/layouts/brokeragesAndAccounts/workspace/SignInModal.jsx) (Google, Microsoft, LinkedIn), which calls Supabase Auth's `signInWithOAuth` directly — this is unrelated to the subscription login's `authenticate-user` flow.
+1. Clicking either button calls `openForAction`, which checks [useWorkspaceStore](../src/stores/useWorkspaceStore.js). With no workspace, it stores the intended action in `sessionStorage` ([workspaceActions.js](../src/layouts/brokeragesAndAccounts/workspace/workspaceActions.js)) and opens [SignInModal](../src/layouts/brokeragesAndAccounts/workspace/SignInModal.jsx) (Google, Microsoft, LinkedIn), which calls Supabase Auth's `signInWithOAuth` directly. A user who is already signed in but has no workspace yet, for example one who subscribed first, goes to `/auth/callback` for the workspace step without signing in again.
 2. The provider redirects to [AuthCallback](../src/layouts/AuthCallback.jsx) (`/auth/callback`), which calls the `resolve-workspace` Edge Function. A returning email (any provider) loads its existing workspace; a new email sees [CreateWorkspaceModal](../src/layouts/brokeragesAndAccounts/workspace/CreateWorkspaceModal.jsx) to choose **Upload Portfolio** or **Connect to Brokerage** once (`create-workspace`). The user then returns to the dashboard and the original action resumes automatically.
 3. [useWorkspaceBootstrap](../src/stores/useWorkspaceBootstrap.js) (mounted once in `App.js`) re-resolves the workspace and loads its holdings whenever a Supabase Auth session is already present, so a returning user does not need to sign in again in the same browser.
 4. An **Upload Portfolio** workspace accepts Excel imports (below) and lets the user edit share counts. A **Connect to Brokerage** workspace only accepts SnapTrade/manual-CSV brokerage connections (same consent flow as before), persisted read-only via `save-brokerage-connection` from [SnapTradeRedirect](../src/layouts/SnapTradeRedirect.jsx) and [AddBrokerageDialog](../src/layouts/brokeragesAndAccounts/AddBrokerageDialog.js). A workspace's type cannot change after creation; clicking the other button shows an inline message instead.
@@ -125,9 +129,7 @@ OAuth providers (`google`, `azure` for Microsoft, `linkedin_oidc` for LinkedIn) 
 
 
 
-[Billing](../src/layouts/billing/index.js) embeds the environment-configured Stripe pricing table. `stripe-webhook` verifies signatures, processes `invoice.payment_succeeded`, upserts subscription details in `public.users`, and requests a tokenized Postmark activation email.
-
-The Stripe Dashboard's Pricing Table **Confirmation page** setting must redirect back to `<APP_BASE_URL>/billing?session_id={CHECKOUT_SESSION_ID}` for both the Dev and Prod pricing tables. When Billing sees a `session_id` query param, it shows [PaymentSuccessModal](../src/layouts/billing/PaymentSuccessModal.js) (a non-dismissible "Payment successful" dialog telling the customer to check their inbox and activate via email) and navigates to `/login` once the user clicks OK.
+Billing and the Stripe webhook are described in [Sign-in and subscriptions](#sign-in-and-subscriptions).
 
 All backend entry points are in [supabase/functions](../supabase/functions/). `get-users` is an operational SnapTrade utility. Shared HTTP, CORS, logging, password-link, encryption, subscription-expiry, and retry helpers live in [\_shared](../supabase/functions/_shared/). Each endpoint keeps its access policy in code and [config.toml](../supabase/config.toml). Use Supabase Function Logs for diagnostics.
 

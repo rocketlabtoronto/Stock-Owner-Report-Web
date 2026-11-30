@@ -1,9 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-// Workspace sign-in (Google/Microsoft/LinkedIn) is independent of the
-// subscription login in useAuthStore. A workspace belongs to exactly one
-// email and has a fixed type: "upload_portfolio" or "connect_brokerage".
+// Signing in with Google, Microsoft or LinkedIn is the only sign-in. A workspace belongs to
+// exactly one email and has a fixed type: "upload_portfolio" or "connect_brokerage".
 export const useWorkspaceStore = create(
   persist(
     (set) => ({

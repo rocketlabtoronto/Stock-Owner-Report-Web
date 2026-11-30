@@ -44,13 +44,6 @@ const routes = [
     ReceiptLongOutlined
   ),
   route("Billing", "billing", "/billing", () => import("layouts/billing")),
-  route("Set Password", "setPassword", "/set-password", () =>
-    import("layouts/setPassword/setPassword")
-  ),
-  route("Login", "login", "/login", () => import("layouts/login/login")),
-  route("Send Password Reset", "sendPasswordReset", "/send-password-reset", () =>
-    import("layouts/sendPasswordReset/sendPasswordReset")
-  ),
   route(
     "The Owner's Manual",
     "look-through-earnings-manual",

@@ -18,9 +18,9 @@ const PROVIDER_BUTTONS = [
   { key: "linkedin", label: "Sign in with LinkedIn", logo: "/logos/linkedin.svg" },
 ];
 
-// Shown when a signed-out user clicks Sign in in the header, or Upload a Portfolio or Connect a
-// Brokerage. A chosen action resumes automatically once sign-in completes
-// (see workspaceActions.js and AuthCallback.jsx).
+// Shown when a signed-out user clicks Sign in in the header, Subscribe, or Upload a Portfolio
+// or Connect a Brokerage. It is the only way to sign in or create an account. A chosen action
+// resumes automatically once sign-in completes (see workspaceActions.js and AuthCallback.jsx).
 export default function SignInModal({ open, onClose, pendingAction }) {
   const [error, setError] = React.useState("");
   const [loadingKey, setLoadingKey] = React.useState("");
@@ -96,8 +96,8 @@ export default function SignInModal({ open, onClose, pendingAction }) {
           id="workspace-sign-in-description"
           sx={{ fontSize: 14, color: "#64748b", mb: 3, lineHeight: 1.7 }}
         >
-          Sign in to create or return to your workspace. We use your email to keep your accounts
-          and holdings saved across sessions.
+          Sign in or create your account with Google, Microsoft, or LinkedIn. We use your email
+          to keep your accounts, holdings, and subscription together.
         </Typography>
         <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>
           {PROVIDER_BUTTONS.map(({ key, label, logo }) => (
@@ -155,5 +155,5 @@ export default function SignInModal({ open, onClose, pendingAction }) {
 SignInModal.propTypes = {
   open: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
-  pendingAction: PropTypes.oneOf(["upload", "brokerage"]),
+  pendingAction: PropTypes.oneOf(["upload", "brokerage", "subscribe"]),
 };

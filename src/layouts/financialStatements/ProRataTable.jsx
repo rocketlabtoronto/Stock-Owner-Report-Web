@@ -544,24 +544,26 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
           }}
         >
           <Typography variant="body2" sx={{ fontWeight: 500 }}>
-            Want to see all equity holdings? Register for full access or log in to your account.
+            {paywall.signedIn
+              ? "Subscribe to see all of your equity holdings."
+              : "Subscribe to see all of your equity holdings. Already subscribed? Sign in."}
           </Typography>
           <Box sx={{ display: "flex", gap: 1, flexShrink: 0 }}>
-            <Button
-              variant="outlined"
-              component="a"
-              href="/login"
-              sx={{ textTransform: "none", fontWeight: 600 }}
-            >
-              Log In
-            </Button>
+            {!paywall.signedIn && (
+              <Button
+                variant="outlined"
+                onClick={paywall.onSignIn}
+                sx={{ textTransform: "none", fontWeight: 600 }}
+              >
+                Sign in
+              </Button>
+            )}
             <Button
               variant="contained"
-              component="a"
-              href={paywall?.registerPath || "/billing"}
+              onClick={paywall.onSubscribe}
               sx={{ textTransform: "none", fontWeight: 600 }}
             >
-              Get Started
+              Subscribe
             </Button>
           </Box>
         </Box>
@@ -726,7 +728,9 @@ ProRataTable.propTypes = {
   }),
   paywall: PropTypes.shape({
     enabled: PropTypes.bool,
-    registerPath: PropTypes.string,
+    signedIn: PropTypes.bool,
+    onSignIn: PropTypes.func,
+    onSubscribe: PropTypes.func,
   }),
   editable: PropTypes.bool,
   onSaveQuantity: PropTypes.func,

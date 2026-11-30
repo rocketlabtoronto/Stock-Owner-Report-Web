@@ -1,24 +1,62 @@
 import { create } from "zustand";
 import workspaceService from "../services/workspaceService";
 import { accountFromSession, forgetSessionProvider } from "../utils/sessionAccount";
-import { useAuthStore } from "./useAuthStore";
 import { useWorkspaceStore } from "./useWorkspaceStore";
 
-// Who is signed in with Google, Microsoft or LinkedIn, as reported by Supabase Auth. Kept in
-// memory only: the auth client owns the stored session and reports it again on every page load.
-export const useSessionStore = create(() => ({ isLoading: true, account: null }));
+// Who is signed in with Google, Microsoft or LinkedIn, as reported by Supabase Auth, and whether
+// that account has a paid subscription. Kept in memory only: the auth client owns the stored
+// session and reports it again on every page load. `subscription` is null until it has been
+// checked for the signed-in account.
+export const useSessionStore = create(() => ({
+  isLoading: true,
+  account: null,
+  subscription: null,
+}));
 
-let subscription = null;
+let authListener = null;
+
+// Asks the server whether the signed-in account is subscribed. An answer that arrives after
+// sign-out, or for a previous account, is dropped.
+export async function refreshSubscription(accessToken) {
+  const email = useSessionStore.getState().account?.email;
+  if (!email) return null;
+
+  let subscription;
+  try {
+    const result = await workspaceService.getSubscription(accessToken);
+    subscription = {
+      subscribed: Boolean(result?.subscribed),
+      expiresAt: result?.expiresAt ?? null,
+    };
+  } catch (error) {
+    console.error("Subscription status could not be checked:", error);
+    // Keep the last known answer; without one, the account is treated as not subscribed.
+    subscription = useSessionStore.getState().subscription ?? {
+      subscribed: false,
+      expiresAt: null,
+    };
+  }
+
+  if (useSessionStore.getState().account?.email !== email) return null;
+  useSessionStore.setState({ subscription });
+  return subscription;
+}
 
 // Started before the first render (index.js) so the header usually knows the answer by then,
 // and so a session the auth client discards while starting up is still reported as a sign-out.
 export function syncSessionStore() {
-  if (subscription) return;
-  subscription = workspaceService.onAuthStateChange((event, session) => {
+  if (authListener) return;
+  authListener = workspaceService.onAuthStateChange((event, session) => {
+    const account = session?.user ? accountFromSession(session) : null;
+    // Token refreshes and tab focus report the same account again; only a new one is checked.
+    const sameAccount =
+      Boolean(account?.email) && account.email === useSessionStore.getState().account?.email;
     useSessionStore.setState({
       isLoading: false,
-      account: session?.user ? accountFromSession(session) : null,
+      account,
+      ...(sameAccount ? {} : { subscription: null }),
     });
+    if (account && !sameAccount) refreshSubscription(session.access_token);
     if (event === "SIGNED_OUT") {
       // A workspace is only usable with the session that resolved it.
       useWorkspaceStore.getState().clearWorkspace();
@@ -27,12 +65,9 @@ export function syncSessionStore() {
   }).data.subscription;
 }
 
-// Ends both sign-ins in this browser: the Supabase Auth session and the subscription login.
-// Accounts and SnapTrade credentials cached in the browser are kept, as before. Callers return
-// to /login when a subscription login was ended, because that is the page it is made from.
+// Ends the session in this browser. Accounts and SnapTrade credentials cached in the browser
+// are kept, as before.
 export async function signOut() {
-  const endedSubscriptionLogin = Boolean(useAuthStore.getState().user);
-  useAuthStore.getState().clearUser();
   try {
     const { error } = await workspaceService.signOut();
     if (error) throw error;
@@ -40,20 +75,27 @@ export async function signOut() {
     // The session is already removed from this browser; only the server-side revocation failed.
     console.error("Sign-out could not be confirmed with the server:", error);
   }
-  return { endedSubscriptionLogin };
 }
 
-// What the header shows. A Google, Microsoft or LinkedIn session takes precedence over the
-// subscription login, which has no provider and lasts only until the page reloads.
+// What the header shows.
 export function useAccount() {
   const isLoading = useSessionStore((state) => state.isLoading);
   const account = useSessionStore((state) => state.account);
-  const subscriber = useAuthStore((state) => state.user);
 
   if (account) return { status: "signedIn", ...account };
-  if (subscriber) {
-    const email = subscriber.email || "";
-    return { status: "signedIn", name: subscriber.name || email, email, providerName: null };
-  }
   return { status: isLoading ? "loading" : "signedOut" };
+}
+
+// Whether the signed-in account can see full reports: "loading" until the session and its
+// subscription are known, then "subscribed" or "none". Signed-out visitors are "none".
+export function useSubscription() {
+  const isLoading = useSessionStore((state) => state.isLoading);
+  const account = useSessionStore((state) => state.account);
+  const subscription = useSessionStore((state) => state.subscription);
+
+  if (isLoading || (account && !subscription)) return { status: "loading" };
+  if (account && subscription.subscribed) {
+    return { status: "subscribed", expiresAt: subscription.expiresAt };
+  }
+  return { status: "none" };
 }

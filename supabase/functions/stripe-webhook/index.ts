@@ -4,27 +4,22 @@
  * Business workflow (plain English):
  * 1) Stripe sends us a webhook when an invoice payment succeeds.
  * 2) We verify the webhook signature so we only trust messages from Stripe.
- * 3) We read the invoice to get: customer email, phone (if present), and the plan interval (month/year/etc.).
- * 4) We UPSERT (insert-or-update) a row in `public.users` keyed by email:
- *      - If the email is new → insert a new user row.
- *      - If the email already exists → update phone/interval + last payment timestamp.
- * 5) We send the customer an activation email with an activation link.
+ * 3) We read the invoice to get: Stripe customer, customer email, phone (if present), and the
+ *    plan interval (month/year/etc.).
+ * 4) We UPSERT (insert-or-update) the subscription in `public.users`, keyed by the email of the
+ *    account that subscribed. Checkout is started by a signed-in user with that email locked,
+ *    so the row belongs to the account they already use; no separate sign-up follows.
+ *      - A renewal is matched by Stripe customer id, so it reaches the same account even if
+ *        the customer's Stripe email has changed since.
  *
  * Notes:
  * - Stripe may deliver the same webhook more than once (retries). The UPSERT keeps the database safe.
- * - Email sending can still duplicate on retries; if that matters, store processed Stripe event IDs.
  */
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import Stripe from "npm:stripe@22.1.0";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { createStructuredLogger } from "../_shared/logging.ts";
-import {
-  extractResetUrl,
-  isHttpUrl,
-  requestPasswordLink,
-  sendPostmarkEmail,
-} from "../_shared/password-links.ts";
 
 // -------------------- Config (set as Supabase Edge Function Secrets) --------------------
 const STRIPE_SECRET_KEY = Deno.env.get("STRIPE_SECRET_KEY") ?? "";
@@ -32,9 +27,7 @@ const STRIPE_WEBHOOK_SECRET = Deno.env.get("STRIPE_WEBHOOK_SECRET") ?? "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const SUPABASE_DB_SCHEMA = Deno.env.get("SUPABASE_DB_SCHEMA") ?? "public";
-const POSTMARK_TOKEN = Deno.env.get("POSTMARK_SERVER_TOKEN") ?? "";
 const stripe = new Stripe(STRIPE_SECRET_KEY, { apiVersion: "2026-03-25.dahlia" });
-const FROM_EMAIL = Deno.env.get("FROM_EMAIL");
 
 /**
  * Stripe line item descriptions include words like "Monthly", and sometimes "(... / month)".
@@ -60,135 +53,6 @@ function deriveIntervalFromDescription(description: unknown): string {
   return unit ?? "missing";
 }
 
-// -------------------- Email (Activation) --------------------
-async function sendActivationEmail(
-  logger: ReturnType<typeof createStructuredLogger>,
-  to: string,
-  interval: string
-) {
-  const linkResp = await requestPasswordLink(SUPABASE_URL, SERVICE_ROLE_KEY, to).catch((e) => {
-    logger.error("S20", "Token link generation call failed due to network/runtime issue", {
-      message: String(e?.message ?? e),
-    });
-    throw e; // jump to catch so we get one consistent failure path
-  });
-
-  logger.info("S21", "Token link service responded", {
-    status: linkResp.status,
-    ok: linkResp.ok,
-  });
-
-  const linkText = await linkResp.text().catch((e) => {
-    logger.error("S22", "Failed reading token link service response body", {
-      message: String(e?.message ?? e),
-    });
-    throw e;
-  });
-
-  if (!linkResp.ok) {
-    logger.error("S23", "Token link service returned failure status", {
-      status: linkResp.status,
-      bodyPreview: linkText.slice(0, 300),
-    });
-  }
-
-  // Step 6: Parse and validate reset URL
-  logger.info("S24", "Parse activation URL returned by token link service", { to });
-  const activationUrl = extractResetUrl(linkText);
-
-  if (!activationUrl || !isHttpUrl(activationUrl)) {
-    logger.error("S25", "Activation URL from token link service is invalid", {
-      responseLength: linkText.length,
-    });
-  }
-
-  logger.info("S26", "Activation URL extracted for subscription onboarding email", {
-    to,
-  });
-
-  // Append mode=activation so the set-password page can distinguish a first-time
-  // account activation from a subsequent password reset. The set-password page reads
-  // this query parameter and renders appropriate verbiage to the user.
-  let activationUrlWithMode = activationUrl;
-  try {
-    const urlObj = new URL(activationUrl);
-    urlObj.searchParams.set("mode", "activation");
-    activationUrlWithMode = urlObj.toString();
-  } catch {
-    // If URL parsing fails, fall back to simple string append. We check for an
-    // existing '?' to avoid malforming the URL.
-    activationUrlWithMode = activationUrl.includes("?")
-      ? `${activationUrl}&mode=activation`
-      : `${activationUrl}?mode=activation`;
-  }
-  logger.info("S27", "Activation URL annotated with onboarding mode parameter", {
-    to,
-  });
-
-  const safeInterval = (
-    typeof interval === "string" && interval.trim() ? interval.trim() : "selected"
-  ).toLowerCase();
-  const subject = "Activate your subscription — The Stock Owner Report";
-
-  const html = `<!DOCTYPE html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>${subject}</title>
-    <style>
-      body { font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; background:#f5f8fa; margin:0; padding:0; color:#1f2937; }
-      .container { max-width:600px; margin:40px auto; background:#fff; border-radius:10px; box-shadow:0 6px 18px rgba(0,0,0,0.06); padding:36px; }
-      .brand { font-size:14px; letter-spacing:.02em; color:#6b7280; margin-bottom:10px; }
-      h1 { font-size:22px; margin:0 0 12px 0; color:#111827; }
-      p { font-size:15px; line-height:1.6; margin:14px 0; }
-      .button { display:inline-block; padding:12px 18px; background:#1a73e8; color:#fff !important; text-decoration:none; font-weight:600; border-radius:8px; }
-      .muted { color:#6b7280; font-size:13px; }
-      .footer { border-top:1px solid #eef2f7; margin-top:22px; padding-top:16px; color:#6b7280; font-size:12.5px; line-height:1.5; }
-      code { font-family: ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace; font-size:12.5px; background:#f3f4f6; padding:2px 6px; border-radius:6px; }
-    </style>
-  </head>
-  <body>
-    <div class="container">
-      <div class="brand">The Stock Owner Report</div>
-      <h1>Confirm your email to activate your subscription</h1>
-      <p>Hi,</p>
-      <p>We received your payment for the <strong>${safeInterval}</strong> plan. To finish setting up your account, please confirm your email:</p>
-      <p><a class="button" href="${activationUrlWithMode}" target="_blank" rel="noopener noreferrer">Activate Subscription</a></p>
-      <p class="muted">If the button doesn't work, copy and paste this link into your browser:<br /><code>${activationUrlWithMode}</code></p>
-      <p>Regards,<br /><strong>Howard Lin</strong><br />Founder, The Stock Owner Report</p>
-      <div class="footer">You’re receiving this email because a subscription was started using this address. If you did not request this, you can safely ignore this message.</div>
-    </div>
-  </body>
-</html>`;
-
-  try {
-    if (!to || !subject || !html) {
-      return new Response("Missing to/subject/html", { status: 400 });
-    }
-
-    const res = await sendPostmarkEmail(POSTMARK_TOKEN, {
-      From: FROM_EMAIL,
-      To: to,
-      Subject: subject,
-      HtmlBody: html,
-    });
-
-    const text = await res.text();
-    return new Response(text, {
-      status: res.status,
-      headers: { "Content-Type": "application/json" },
-    });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    logger.error("S28", "Activation email delivery failed in Postmark call", {
-      to,
-      message: msg,
-    });
-    throw err;
-  }
-}
-
 // -------------------- Main webhook handler (business logic) --------------------
 async function processStripeEvent(logger: ReturnType<typeof createStructuredLogger>, event: any) {
   // Only act on successful invoice payments
@@ -206,18 +70,13 @@ async function processStripeEvent(logger: ReturnType<typeof createStructuredLogg
   const invoice = event?.data?.object;
   const emailRaw = invoice?.customer_email;
   const phoneRaw = invoice?.customer_phone;
+  const customerRaw = invoice?.customer;
   const lineDescription = invoice?.lines?.data?.[0]?.description;
 
-  const email = typeof emailRaw === "string" ? emailRaw.trim().toLowerCase() : "";
+  const invoiceEmail = typeof emailRaw === "string" ? emailRaw.trim().toLowerCase() : "";
   const phone = typeof phoneRaw === "string" && phoneRaw.trim() ? phoneRaw.trim() : null;
-
-  if (!email) {
-    logger.error("S11", "Cannot onboard subscriber because invoice has no customer email", {
-      eventType: event.type,
-      invoiceId: invoice?.id,
-    });
-    return;
-  }
+  const customerId =
+    (typeof customerRaw === "string" ? customerRaw : customerRaw?.id)?.trim() || null;
 
   const interval = deriveIntervalFromDescription(lineDescription);
 
@@ -225,32 +84,54 @@ async function processStripeEvent(logger: ReturnType<typeof createStructuredLogg
   if (interval === "missing") {
     logger.warn("S12", "Subscription interval could not be inferred from Stripe description", {
       eventType: event.type,
-      email,
+      email: invoiceEmail,
       description: typeof lineDescription === "string" ? lineDescription : "missing",
       invoiceId: invoice?.id ?? "missing",
       subscriptionId: invoice?.subscription ?? "none",
     });
   }
 
-  logger.info("S13", "Prepare customer subscription payload for users table upsert", {
-    email,
-    phone,
-    subscriptionInterval: interval,
-  });
-
-  // Insert or update the user record in Supabase
+  // Insert or update the subscription in Supabase
   try {
     const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
       db: { schema: SUPABASE_DB_SCHEMA }, // default "public"
       auth: { persistSession: false },
     });
 
+    // A renewal belongs to the account that subscribed, whatever email Stripe holds now.
+    let email = invoiceEmail;
+    if (customerId) {
+      const { data: subscriber, error: lookupError } = await supabase
+        .from("users")
+        .select("email")
+        .eq("stripe_customer_id", customerId)
+        .maybeSingle();
+      if (lookupError) throw lookupError;
+      if (subscriber?.email) email = String(subscriber.email).trim().toLowerCase();
+    }
+
+    if (!email) {
+      logger.error("S11", "Cannot record subscription because invoice has no customer email", {
+        eventType: event.type,
+        invoiceId: invoice?.id,
+      });
+      return;
+    }
+
     const payload = {
       email,
       phone,
       subscription_interval: interval === "missing" ? null : interval,
       last_payment_at: new Date().toISOString(),
+      ...(customerId ? { stripe_customer_id: customerId } : {}),
     };
+
+    logger.info("S13", "Prepare customer subscription payload for users table upsert", {
+      email,
+      phone,
+      subscriptionInterval: interval,
+      hasCustomerId: Boolean(customerId),
+    });
 
     const { data, error } = await supabase
       .from("users")
@@ -259,7 +140,7 @@ async function processStripeEvent(logger: ReturnType<typeof createStructuredLogg
       .single();
 
     if (error) {
-      logger.error("S14", "Users table upsert failed; cannot finalize payment onboarding", {
+      logger.error("S14", "Users table upsert failed; cannot record the paid subscription", {
         email,
         error: error.message,
       });
@@ -272,31 +153,12 @@ async function processStripeEvent(logger: ReturnType<typeof createStructuredLogg
     });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    logger.error("S16", "Customer onboarding database step failed after payment webhook", {
+    logger.error("S16", "Subscription database step failed after payment webhook", {
       eventType: event.type,
-      email,
+      email: invoiceEmail,
       message: msg,
     });
     throw err;
-  }
-
-  // Send activation email (non-fatal if email fails)
-  try {
-    logger.info("S17", "Trigger activation email so subscriber can set account password", {
-      email,
-      interval,
-    });
-    await sendActivationEmail(logger, email, interval);
-    logger.info("S18", "Activation email workflow completed", {
-      email,
-    });
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    logger.error("S19", "Activation email workflow failed after successful payment upsert", {
-      eventType: event.type,
-      email,
-      message: msg,
-    });
   }
 }
 

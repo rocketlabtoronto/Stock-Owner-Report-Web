@@ -21,11 +21,6 @@ function Sidenav({ routes }) {
     return () => window.removeEventListener("resize", handleResize);
   }, [dispatch, pathname]);
 
-  const handleSignOut = async () => {
-    const { endedSubscriptionLogin } = await signOut();
-    if (endedSubscriptionLogin) window.location.href = "/login";
-  };
-
   return (
     <SidenavRoot variant="permanent" ownerState={{ miniSidenav }}>
       <List sx={{ mt: 1, px: 1 }}>
@@ -41,7 +36,7 @@ function Sidenav({ routes }) {
       {isSignedIn && (
         <div style={{ padding: "12px 16px", marginTop: "auto" }}>
           <Button
-            onClick={handleSignOut}
+            onClick={signOut}
             variant="contained"
             fullWidth
             sx={{

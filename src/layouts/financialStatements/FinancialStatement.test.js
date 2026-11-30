@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types -- Component mocks only forward test content. */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import {
   exportFinancialReportToHtml,
   exportFinancialReportToPdf,
@@ -9,12 +9,19 @@ import FinancialStatement from "./FinancialStatement";
 import ProRataTable from "./ProRataTable";
 import { balanceSheet, incomeStatement } from "./reports";
 
-let mockUser;
+let mockAccount;
+let mockSubscription;
 let mockStatement;
+const mockNavigate = jest.fn();
 jest.mock("./useFinancialStatement", () => () => mockStatement);
-jest.mock("stores/useAuthStore", () => ({
-  useAuthStore: (selector) => selector({ user: mockUser }),
+jest.mock("react-router-dom", () => ({ useNavigate: () => mockNavigate }));
+jest.mock("stores/useSessionStore", () => ({
+  useAccount: () => mockAccount,
+  useSubscription: () => mockSubscription,
 }));
+jest.mock("layouts/brokeragesAndAccounts/workspace/SignInModal", () => ({ pendingAction }) => (
+  <div role="dialog">sign in, then {pendingAction || "stay"}</div>
+));
 jest.mock("services/pdfExportService", () => ({
   exportFinancialReportToHtml: jest.fn(),
   exportFinancialReportToPdf: jest.fn(),
@@ -32,7 +39,8 @@ jest.mock("@mui/material", () => ({
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockUser = null;
+  mockAccount = { status: "signedOut" };
+  mockSubscription = { status: "none" };
   const selectedAccount = {
     id: "Broker - 123",
     brokerageName: "Broker",
@@ -73,12 +81,34 @@ test.each([
   expect(screen.queryByRole("menu")).toBeNull();
 });
 
-test.each([null, { email: "owner@example.com" }])("preserves the guest paywall rule", (user) => {
-  mockUser = user;
+test.each([
+  ["none", true],
+  ["subscribed", false],
+  ["loading", false],
+])("a %s subscription sets the paywall to %s", (status, enabled) => {
+  mockAccount = { status: "signedIn", email: "owner@example.com" };
+  mockSubscription = { status };
   render(<FinancialStatement report={balanceSheet} />);
   const tableProps = ProRataTable.mock.calls[0][0];
   expect(tableProps.data).toBe(mockStatement.aggregatedData);
-  expect(tableProps.paywall).toEqual({ enabled: !user?.email, registerPath: "/billing" });
+  expect(tableProps.paywall).toMatchObject({ enabled, signedIn: true });
+});
+
+test("Subscribe takes a signed-in user to checkout and a signed-out user through sign-in first", () => {
+  mockAccount = { status: "signedIn", email: "owner@example.com" };
+  const { unmount } = render(<FinancialStatement report={balanceSheet} />);
+  act(() => ProRataTable.mock.calls[0][0].paywall.onSubscribe());
+  expect(mockNavigate).toHaveBeenCalledWith("/billing");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  unmount();
+  mockNavigate.mockClear();
+  ProRataTable.mockClear();
+
+  mockAccount = { status: "signedOut" };
+  render(<FinancialStatement report={balanceSheet} />);
+  act(() => ProRataTable.mock.calls[0][0].paywall.onSubscribe());
+  expect(mockNavigate).not.toHaveBeenCalled();
+  expect(screen.getByRole("dialog").textContent).toBe("sign in, then subscribe");
 });
 
 test.each([true, false])("disables exports while loading or when no rows exist", (loading) => {

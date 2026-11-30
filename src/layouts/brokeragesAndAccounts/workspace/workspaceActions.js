@@ -5,6 +5,10 @@ export const ACTION_TO_WORKSPACE_TYPE = {
   brokerage: "connect_brokerage",
 };
 
+// Subscribing starts with the same sign-in; afterwards the user continues to checkout.
+export const SUBSCRIBE_ACTION = "subscribe";
+export const CHECKOUT_PATH = "/billing";
+
 export function setPendingWorkspaceAction(action) {
   try {
     // Sign-in started from the header has no action to resume, and must not resume an older one.

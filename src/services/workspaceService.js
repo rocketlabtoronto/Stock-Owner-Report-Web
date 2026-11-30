@@ -16,8 +16,8 @@ async function getAccessToken() {
   return data?.session?.access_token || SUPABASE_ANON_KEY;
 }
 
-async function callFunction(name, { method = "POST", params, body } = {}) {
-  const token = await getAccessToken();
+async function callFunction(name, { method = "POST", params, body, accessToken } = {}) {
+  const token = accessToken || (await getAccessToken());
   const url = new URL(`${SUPABASE_URL}/functions/v1/${name}`);
   Object.entries(params || {}).forEach(([key, value]) => url.searchParams.set(key, value));
 
@@ -77,6 +77,12 @@ const workspaceService = {
 
   resolveWorkspace() {
     return callFunction("resolve-workspace", { method: "GET" });
+  },
+
+  // Whether the signed-in account has a paid subscription. Pass the token when one is already
+  // in hand: the auth client must not be asked for its session from inside its own callback.
+  getSubscription(accessToken) {
+    return callFunction("get-subscription", { method: "GET", accessToken });
   },
 
   createWorkspace(workspaceType) {

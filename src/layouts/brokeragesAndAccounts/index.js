@@ -2,6 +2,7 @@ import SecurityDataPanel from "./SecurityDataPanel";
 import React, { useState, useMemo, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAppStore } from "stores/store";
+import { useAccount } from "stores/useSessionStore";
 import { useWorkspaceStore } from "stores/useWorkspaceStore";
 import { groupBrokerageAccounts } from "./accountModel";
 import useAccountBalances from "./useAccountBalances";
@@ -41,6 +42,7 @@ export default function BrokeragesAndAccounts() {
   const snapTradeLastConnectedAt = useAppStore((state) => state.snapTradeLastConnectedAt);
   const handleUnlinkBrokerage = useAppStore((state) => state.unlinkBrokerage);
   const workspace = useWorkspaceStore((state) => state.workspace);
+  const isSignedIn = useAccount().status === "signedIn";
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -76,7 +78,10 @@ export default function BrokeragesAndAccounts() {
       return;
     }
     setPendingWorkspaceAction(action);
-    setSignInAction(action);
+    // An account can exist before its workspace, for example after subscribing first. It
+    // needs only the workspace step, not another sign-in.
+    if (isSignedIn) navigate("/auth/callback");
+    else setSignInAction(action);
   };
 
   useEffect(() => {

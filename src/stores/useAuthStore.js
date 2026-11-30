@@ -1,17 +1,16 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+// This browser's SnapTrade credential pair. It is not the signed-in account (see
+// useSessionStore) and is deliberately kept when the user signs out.
 export const useAuthStore = create(
   persist(
     (set) => ({
-      user: null,
       snapTradeUserId: null,
       snapUserSecret: null,
       hasHydrated: false,
-      setUser: (user) => set({ user }),
       setSnapTradeContext: (snapTradeUserId, snapUserSecret) =>
         set({ snapTradeUserId, snapUserSecret }),
-      clearUser: () => set({ user: null }),
       setHasHydrated: (hasHydrated) => set({ hasHydrated }),
     }),
     {

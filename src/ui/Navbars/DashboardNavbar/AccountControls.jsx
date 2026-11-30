@@ -266,10 +266,9 @@ export default function AccountControls() {
     if (account.status === "signedOut" && requestedSignOut) signInButton.current?.focus();
   }, [account.status]);
 
-  const handleSignOut = async () => {
+  const handleSignOut = () => {
     signOutRequestedAt.current = Date.now();
-    const { endedSubscriptionLogin } = await signOut();
-    if (endedSubscriptionLogin) window.location.href = "/login";
+    return signOut();
   };
 
   return (

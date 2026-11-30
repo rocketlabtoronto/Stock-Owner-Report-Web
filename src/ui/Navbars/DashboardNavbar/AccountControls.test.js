@@ -1,6 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import workspaceService from "services/workspaceService";
-import { useAuthStore } from "stores/useAuthStore";
 import { useSessionStore } from "stores/useSessionStore";
 import AccountControls from "./AccountControls";
 
@@ -15,7 +14,6 @@ const reportSession = (account) =>
 
 beforeEach(() => {
   sessionStorage.clear();
-  useAuthStore.setState({ user: null });
   useSessionStore.setState({ isLoading: true, account: null });
   workspaceService.signInWithProvider.mockResolvedValue({ error: null });
   workspaceService.signOut.mockResolvedValue({ error: null });
@@ -100,16 +98,4 @@ test("omits the provider when the session does not identify one", () => {
 
   expect(screen.getByRole("button", { name: "Signed in as Jane Doe" })).toBeTruthy();
   expect(screen.queryByText(/Signed in with/)).toBeNull();
-});
-
-test("the subscription login shows as signed in, and a provider session takes precedence", () => {
-  useAuthStore.setState({ user: { email: "owner@example.com" } });
-  render(<AccountControls />);
-  reportSession(null);
-  expect(screen.getByRole("button", { name: "Signed in as owner@example.com" })).toBeTruthy();
-
-  reportSession(jane);
-  expect(
-    screen.getByRole("button", { name: "Signed in as Jane Doe Signed in with Google" })
-  ).toBeTruthy();
 });
