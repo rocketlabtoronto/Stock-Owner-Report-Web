@@ -33,6 +33,34 @@ const describeIssues = (issues) => issues.map((issue) => ISSUE_LABELS[issue] || 
 
 const isRowClean = (row) => row.issues.length === 0;
 
+const withCurrentExchangeIssues = (rows) => {
+  const counts = new Map();
+  rows.forEach((row) => {
+    if (row.exchange.code) counts.set(row.exchange.code, (counts.get(row.exchange.code) || 0) + 1);
+  });
+  let majority = null;
+  let highest = 0;
+  counts.forEach((count, code) => {
+    if (count > highest) {
+      majority = code;
+      highest = count;
+    }
+  });
+  return rows.map((row) => {
+    const issues = row.issues.filter((issue) => issue !== "exchange_mismatch");
+    if (counts.size > 1 && row.exchange.code && row.exchange.code !== majority) {
+      issues.push("exchange_mismatch");
+    }
+    return { ...row, issues };
+  });
+};
+
+const selectStyle = {
+  minWidth: 180,
+  "& .MuiSelect-select": { paddingRight: "36px !important" },
+  "& .MuiSelect-icon": { color: "#374151", display: "block", fontSize: "24px !important" },
+};
+
 export default function ReviewUploadIssuesModal({
   open,
   workspace,
@@ -52,14 +80,15 @@ export default function ReviewUploadIssuesModal({
     workspaceService
       .getReferenceData()
       .then(setReference)
-      .catch(() => setReference({ exchanges: [], institutions: [] }));
+      .catch(() => setImportError("Could not load institutions and exchanges. Close and try again."));
   }, []);
 
+  const reviewRows = useMemo(() => withCurrentExchangeIssues(rows), [rows]);
   const distinctExchangeCodes = useMemo(
-    () => [...new Set(rows.map((row) => row.exchange.code).filter(Boolean))],
-    [rows]
+    () => [...new Set(reviewRows.map((row) => row.exchange.code).filter(Boolean))],
+    [reviewRows]
   );
-  const allClean = rows.every(isRowClean) && distinctExchangeCodes.length <= 1;
+  const allClean = reviewRows.length > 0 && reviewRows.every(isRowClean) && distinctExchangeCodes.length <= 1;
 
   const startEdit = (row) => {
     setEditingRowNumber(row.rowNumber);
@@ -76,6 +105,12 @@ export default function ReviewUploadIssuesModal({
   const cancelEdit = () => {
     setEditingRowNumber(null);
     setDraft(null);
+  };
+
+  const deleteRow = (rowNumber) => {
+    setRows((previous) => previous.filter((row) => row.rowNumber !== rowNumber));
+    if (editingRowNumber === rowNumber) cancelEdit();
+    setImportError("");
   };
 
   const saveEdit = async (rowNumber) => {
@@ -131,8 +166,8 @@ export default function ReviewUploadIssuesModal({
       </DialogTitle>
       <DialogContent sx={{ pt: 2.5 }}>
         <Typography sx={{ fontSize: 13.5, color: "#4B5563", mb: 2 }}>
-          Fix the rows below, then select Import Portfolio. Use Save and Cancel within a row to
-          apply or discard a correction.
+          Fix or delete the rows below, then select Import Portfolio. Account names cannot be
+          edited here; correct the spreadsheet and upload it again if an account name is wrong.
         </Typography>
         {distinctExchangeCodes.length > 1 && (
           <Box
@@ -146,7 +181,7 @@ export default function ReviewUploadIssuesModal({
             }}
           >
             This worksheet contains more than one exchange ({distinctExchangeCodes.join(", ")}).
-            Correct mislabeled rows, or cancel and split the file by exchange.
+            Correct or delete rows, or cancel and split the file by exchange.
           </Box>
         )}
         <Table size="small">
@@ -163,7 +198,7 @@ export default function ReviewUploadIssuesModal({
             </TableRow>
           </TableHead>
           <TableBody>
-            {rows.map((row) => {
+            {reviewRows.map((row) => {
               const isEditing = editingRowNumber === row.rowNumber;
               const isSaving = savingRowNumber === row.rowNumber;
               return (
@@ -175,6 +210,8 @@ export default function ReviewUploadIssuesModal({
                         size="small"
                         value={draft.ticker}
                         onChange={(e) => setDraft({ ...draft, ticker: e.target.value })}
+                        inputProps={{ "aria-label": "Ticker" }}
+                        sx={{ minWidth: 100 }}
                       />
                     ) : (
                       row.ticker
@@ -186,21 +223,15 @@ export default function ReviewUploadIssuesModal({
                         size="small"
                         value={draft.quantity}
                         onChange={(e) => setDraft({ ...draft, quantity: e.target.value })}
+                        inputProps={{ "aria-label": "Shares" }}
+                        sx={{ minWidth: 100 }}
                       />
                     ) : (
                       row.quantity ?? ""
                     )}
                   </TableCell>
                   <TableCell sx={{ fontSize: 12.5 }}>
-                    {isEditing ? (
-                      <TextField
-                        size="small"
-                        value={draft.accountName}
-                        onChange={(e) => setDraft({ ...draft, accountName: e.target.value })}
-                      />
-                    ) : (
-                      row.accountName
-                    )}
+                    {row.accountName}
                   </TableCell>
                   <TableCell sx={{ fontSize: 12.5 }}>
                     {isEditing ? (
@@ -211,8 +242,13 @@ export default function ReviewUploadIssuesModal({
                         onChange={(e) =>
                           setDraft({ ...draft, financialInstitution: e.target.value })
                         }
-                        sx={{ minWidth: 160 }}
+                        SelectProps={{ displayEmpty: true, inputProps: { "aria-label": "Financial Institution" } }}
+                        sx={selectStyle}
                       >
+                        <MenuItem value="" disabled>Select financial institution</MenuItem>
+                        {draft.financialInstitution && !reference.institutions.some((item) => item.display_name === draft.financialInstitution) && (
+                          <MenuItem value={draft.financialInstitution} disabled>{draft.financialInstitution}</MenuItem>
+                        )}
                         {reference.institutions.map((institution) => (
                           <MenuItem key={institution.code} value={institution.display_name}>
                             {institution.display_name}
@@ -230,8 +266,13 @@ export default function ReviewUploadIssuesModal({
                         size="small"
                         value={draft.exchange}
                         onChange={(e) => setDraft({ ...draft, exchange: e.target.value })}
-                        sx={{ minWidth: 120 }}
+                        SelectProps={{ displayEmpty: true, inputProps: { "aria-label": "Exchange" } }}
+                        sx={selectStyle}
                       >
+                        <MenuItem value="" disabled>Select exchange</MenuItem>
+                        {draft.exchange && !reference.exchanges.some((item) => item.display_name === draft.exchange) && (
+                          <MenuItem value={draft.exchange} disabled>{draft.exchange}</MenuItem>
+                        )}
                         {reference.exchanges.map((exchange) => (
                           <MenuItem key={exchange.code} value={exchange.display_name}>
                             {exchange.display_name}
@@ -267,13 +308,25 @@ export default function ReviewUploadIssuesModal({
                         </Button>
                       </Box>
                     ) : (
-                      <Button
-                        size="small"
-                        onClick={() => startEdit(row)}
-                        sx={{ textTransform: "none", minWidth: 0, px: 1.25 }}
-                      >
-                        Edit
-                      </Button>
+                      <Box sx={{ display: "flex", gap: 0.75 }}>
+                        <Button
+                          size="small"
+                          onClick={() => startEdit(row)}
+                          disabled={savingRowNumber !== null || importing}
+                          sx={{ textTransform: "none", minWidth: 0, px: 1.25 }}
+                        >
+                          Edit
+                        </Button>
+                        <Button
+                          size="small"
+                          aria-label={`Delete row ${row.rowNumber}`}
+                          onClick={() => deleteRow(row.rowNumber)}
+                          disabled={savingRowNumber !== null || importing}
+                          sx={{ textTransform: "none", minWidth: 0, px: 1.25, color: "#b91c1c" }}
+                        >
+                          Delete
+                        </Button>
+                      </Box>
                     )}
                   </TableCell>
                 </TableRow>
@@ -281,6 +334,11 @@ export default function ReviewUploadIssuesModal({
             })}
           </TableBody>
         </Table>
+        {reviewRows.length === 0 && (
+          <Typography sx={{ fontSize: 12.5, mt: 1.5 }}>
+            No rows remain. Cancel and upload another spreadsheet.
+          </Typography>
+        )}
         {importError && (
           <Typography sx={{ fontSize: 12.5, color: "#b91c1c", mt: 1.5 }}>{importError}</Typography>
         )}
@@ -291,7 +349,7 @@ export default function ReviewUploadIssuesModal({
         </Button>
         <Button
           variant="contained"
-          disabled={!allClean || importing}
+          disabled={!allClean || importing || editingRowNumber !== null}
           onClick={handleImport}
           startIcon={importing ? <CircularProgress size={14} color="inherit" /> : null}
           sx={{
