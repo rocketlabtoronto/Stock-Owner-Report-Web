@@ -21,7 +21,7 @@ Every import path (SnapTrade, brokerage CSV, Excel upload) stores the same accou
 
 Each account is one report. The account tabs ([AccountSelector](../src/layouts/financialStatements/AccountSelector.jsx)) select it, and the selection lives in [useReportAccountStore](../src/stores/useReportAccountStore.js) so the Balance Sheet and Income Statement always show the same account. Two accounts at the same institution are separate reports even when they hold the same ticker.
 
-Both financial pages use [FinancialStatement](../src/layouts/financialStatements/FinancialStatement.jsx), its shared loading hook and calculation model, and the columns/tags in [reports.js](../src/layouts/financialStatements/reports.js). The model selects the newest fiscal-year value for each required tag:
+Both financial pages use [FinancialStatement](../src/layouts/financialStatements/FinancialStatement.jsx), its shared loading hook and calculation model, and the columns/tags in [reports.js](../src/layouts/financialStatements/reports.js). The compact report header keeps Export and **About this report** together; the explanation is collapsed by default so the holdings table has more room. The model selects the newest fiscal-year value for each required tag:
 
 ```text
 prorated metric = metric value / shares outstanding * quantity held

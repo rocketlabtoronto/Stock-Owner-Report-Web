@@ -60,6 +60,19 @@ beforeEach(() => {
   };
 });
 
+test("keeps the report explanation collapsed until requested and lets the reader hide it again", () => {
+  render(<FinancialStatement report={balanceSheet} />);
+  const toggle = screen.getByRole("button", { name: "About this report", expanded: false });
+  expect(screen.queryByRole("region", { name: "About this report" })).toBeNull();
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  const panel = screen.getByRole("region", { name: "About this report" });
+  expect(panel.id).toBe(toggle.getAttribute("aria-controls"));
+  expect(panel.textContent).toBe(balanceSheet.explanation);
+  fireEvent.click(toggle);
+  expect(screen.queryByRole("region", { name: "About this report" })).toBeNull();
+});
+
 test.each([
   [balanceSheet, "Word", exportFinancialReportToWord],
   [balanceSheet, "HTML", exportFinancialReportToHtml],

@@ -1,9 +1,8 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import PropTypes from "prop-types";
 import { useNavigate } from "react-router-dom";
 import { Box, Button, Card, Menu, MenuItem } from "@mui/material";
 import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
-import CustomBox from "components/CustomBox";
 import CustomTypography from "components/CustomTypography";
 import DashboardLayout from "ui/LayoutContainers/DashboardLayout";
 import DashboardNavbar from "ui/Navbars/DashboardNavbar";
@@ -33,6 +32,8 @@ const exporters = {
 
 export default function FinancialStatement({ report }) {
   const [exportAnchor, setExportAnchor] = useState(null);
+  const [showExplanation, setShowExplanation] = useState(false);
+  const explanationId = useId();
   // null while closed; otherwise the action to resume after sign-in (undefined for none).
   const [signIn, setSignIn] = useState(null);
   const navigate = useNavigate();
@@ -74,96 +75,123 @@ export default function FinancialStatement({ report }) {
   };
 
   return (
-    <DashboardLayout>
+    <DashboardLayout fillPage>
       <DashboardNavbar />
-      <CustomBox py={1}>
-        <Card
+      <Card
+        sx={{
+          mt: 0.5,
+          px: { xs: 1, sm: 2 },
+          py: 0.5,
+          background: "#ffffff",
+          overflow: "hidden",
+          borderRadius: 0,
+          boxShadow: "none",
+          border: "none",
+          borderTop: "3px solid #0d1b2a",
+          borderBottom: "1px solid #d6d9de",
+          width: "100%",
+          maxWidth: "100%",
+          flex: 1,
+          display: "flex",
+          flexDirection: "column",
+          position: "relative",
+        }}
+      >
+        <Box
           sx={{
-            p: 3,
-            background: "#ffffff",
-            overflow: "hidden",
-            borderRadius: 0,
-            boxShadow: "none",
-            border: "none",
-            borderTop: "3px solid #0d1b2a",
+            pb: 0.5,
+            mb: 0.5,
             borderBottom: "1px solid #d6d9de",
-            width: "100%",
-            maxWidth: "100%",
-            height: "calc(100vh - 120px)",
-            maxHeight: "calc(100vh - 120px)",
             display: "flex",
-            flexDirection: "column",
-            position: "relative",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 0.5,
           }}
         >
-          <Box
+          <CustomTypography
+            component="h1"
             sx={{
-              pb: 1.5,
-              mb: 1.5,
-              borderBottom: "1px solid #d6d9de",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 2,
+              fontSize: 11,
+              fontWeight: 700,
+              letterSpacing: 3,
+              color: "#4b5563",
+              textTransform: "uppercase",
+              mr: "auto",
             }}
           >
-            <CustomTypography
-              sx={{
-                fontSize: 11,
-                fontWeight: 700,
-                letterSpacing: 3,
-                color: "#9ca3af",
-                textTransform: "uppercase",
-              }}
-            >
-              {report.title}
-            </CustomTypography>
-            <Button
-              variant="outlined"
-              onClick={(event) => setExportAnchor(event.currentTarget)}
-              disabled={loading || !hasRows}
-              endIcon={<KeyboardArrowDownIcon />}
-              sx={{
-                borderRadius: 0,
-                borderColor: "#d6d9de",
-                color: "#0d1b2a",
-                textTransform: "none",
-                fontSize: 12,
-                fontWeight: 600,
-                px: 1.5,
-                py: 0.35,
-                minWidth: 108,
-                "&:hover": { borderColor: "#9ca3af", backgroundColor: "#f9fafb" },
-              }}
-            >
-              Export
-            </Button>
-            <Menu
-              anchorEl={exportAnchor}
-              open={Boolean(exportAnchor)}
-              onClose={closeExportMenu}
-              anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-              transformOrigin={{ vertical: "top", horizontal: "right" }}
-            >
-              {Object.entries(exporters).map(([format, exporter]) => (
-                <MenuItem key={format} onClick={() => exportReport(exporter)}>
-                  Export to {format}
-                </MenuItem>
-              ))}
-            </Menu>
-          </Box>
-          {allAccountsWithLogos.length > 0 && (
-            <AccountSelector
-              accounts={allAccountsWithLogos}
-              selectedAccountId={selectedAccount?.id}
-              onSelect={selectAccount}
-            />
-          )}
+            {report.title}
+          </CustomTypography>
+          <Button
+            size="small"
+            aria-expanded={showExplanation}
+            aria-controls={explanationId}
+            onClick={() => setShowExplanation((shown) => !shown)}
+            endIcon={
+              <KeyboardArrowDownIcon
+                sx={{ transform: showExplanation ? "rotate(180deg)" : undefined }}
+              />
+            }
+            sx={{
+              color: "#4b5563",
+              fontSize: 12,
+              px: 1,
+              py: 0.5,
+              "&:focus-visible": { outline: "2px solid currentColor" },
+            }}
+          >
+            About this report
+          </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            onClick={(event) => setExportAnchor(event.currentTarget)}
+            disabled={loading || !hasRows}
+            endIcon={<KeyboardArrowDownIcon />}
+            sx={{
+              borderRadius: 0,
+              borderColor: "#d6d9de",
+              color: "#0d1b2a",
+              textTransform: "none",
+              fontSize: 12,
+              fontWeight: 600,
+              px: 1.5,
+              py: 0.35,
+              "&:hover": { borderColor: "#9ca3af", backgroundColor: "#f9fafb" },
+            }}
+          >
+            Export
+          </Button>
+          <Menu
+            anchorEl={exportAnchor}
+            open={Boolean(exportAnchor)}
+            onClose={closeExportMenu}
+            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+            transformOrigin={{ vertical: "top", horizontal: "right" }}
+          >
+            {Object.entries(exporters).map(([format, exporter]) => (
+              <MenuItem key={format} onClick={() => exportReport(exporter)}>
+                Export to {format}
+              </MenuItem>
+            ))}
+          </Menu>
+        </Box>
+        {allAccountsWithLogos.length > 0 && (
+          <AccountSelector
+            accounts={allAccountsWithLogos}
+            selectedAccountId={selectedAccount?.id}
+            onSelect={selectAccount}
+          />
+        )}
+        <Box
+          id={explanationId}
+          role="region"
+          aria-label="About this report"
+          hidden={!showExplanation}
+        >
           <CustomTypography
             variant="body2"
             sx={{
-              mb: 2,
-              display: "block",
+              mb: 1,
               fontSize: report.fontSize,
               fontWeight: 400,
               color: "#4B5563",
@@ -172,32 +200,21 @@ export default function FinancialStatement({ report }) {
           >
             {report.explanation}
           </CustomTypography>
-          <Box
-            sx={{
-              flex: 1,
-              height: 0,
-              minHeight: 0,
-              overflow: "hidden",
-              display: "flex",
-              flexDirection: "column",
-            }}
-          >
-            <ProRataTable
-              loading={loading}
-              data={aggregatedData}
-              paywall={{
-                enabled: hasRows && needsSubscription,
-                signedIn,
-                onSignIn: () => setSignIn({}),
-                onSubscribe: handleSubscribe,
-              }}
-              editable={canEditShares}
-              onSaveQuantity={handleSaveQuantity}
-              onRetry={reload}
-            />
-          </Box>
-        </Card>
-      </CustomBox>
+        </Box>
+        <ProRataTable
+          loading={loading}
+          data={aggregatedData}
+          paywall={{
+            enabled: hasRows && needsSubscription,
+            signedIn,
+            onSignIn: () => setSignIn({}),
+            onSubscribe: handleSubscribe,
+          }}
+          editable={canEditShares}
+          onSaveQuantity={handleSaveQuantity}
+          onRetry={reload}
+        />
+      </Card>
       {signIn && (
         <SignInModal open onClose={() => setSignIn(null)} pendingAction={signIn.pendingAction} />
       )}

@@ -520,8 +520,6 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
         display: "flex",
         flexDirection: "column",
         flex: 1,
-        height: 0,
-        minHeight: 0,
         width: "100%",
         overflowY: holdingsOnly ? "auto" : undefined,
         ...agGridOverrides,
@@ -659,7 +657,7 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
                 maxWidth: 640,
                 height: 36 + rows.length * 34 + 4,
               }
-            : { flex: 1, minHeight: 0, width: "100%", height: "100%" }
+            : { flex: "1 0 200px", width: "100%", minHeight: 200 }
         }
       >
         <EditStateContext.Provider value={editState}>
