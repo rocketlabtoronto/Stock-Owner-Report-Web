@@ -86,7 +86,7 @@ export default function UploadPortfolioDialog({ open, onClose, workspace, onImpo
           exchangeCode: row.exchange.code,
         }));
         const result = await workspaceService.importPortfolio(workspace.id, importRows);
-        applyWorkspaceAccountsToStore(result.accounts);
+        applyWorkspaceAccountsToStore(result.accounts, workspace.workspace_type);
         onImported();
         handleClose();
         return;
@@ -101,7 +101,7 @@ export default function UploadPortfolioDialog({ open, onClose, workspace, onImpo
   };
 
   const handleReviewImported = (accounts) => {
-    applyWorkspaceAccountsToStore(accounts);
+    applyWorkspaceAccountsToStore(accounts, workspace.workspace_type);
     setReviewData(null);
     onImported();
     handleClose();
@@ -250,6 +250,6 @@ export default function UploadPortfolioDialog({ open, onClose, workspace, onImpo
 UploadPortfolioDialog.propTypes = {
   open: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
-  workspace: PropTypes.shape({ id: PropTypes.string.isRequired }),
+  workspace: PropTypes.shape({ id: PropTypes.string.isRequired, workspace_type: PropTypes.string }),
   onImported: PropTypes.func.isRequired,
 };

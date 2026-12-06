@@ -34,6 +34,7 @@ import { SUPPORTED_MARKETS } from "utils/portfolioSchema";
 import SignInModal from "./workspace/SignInModal";
 import UploadPortfolioDialog from "./workspace/UploadPortfolioDialog";
 import { ACTION_TO_WORKSPACE_TYPE, setPendingWorkspaceAction } from "./workspace/workspaceActions";
+import workspaceService, { clearUploadedAccounts } from "services/workspaceService";
 
 const CONSENT_STORAGE_KEY = "brokerage_consent";
 
@@ -53,6 +54,7 @@ export default function BrokeragesAndAccounts() {
   const [signInAction, setSignInAction] = useState(null);
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
   const [workspaceMessage, setWorkspaceMessage] = useState("");
+  const [unlinking, setUnlinking] = useState(false);
   const { balances: calculatedBalances, loading: balancesLoading } = useAccountBalances(accounts);
 
   // Opens the consent gate; after acceptance, opens AddBrokerageDialog
@@ -86,12 +88,29 @@ export default function BrokeragesAndAccounts() {
 
   useEffect(() => {
     const continueAction = location.state?.continueAction;
-    if (continueAction && workspace) {
-      openForAction(continueAction);
+    if (continueAction) {
       navigate(location.pathname, { replace: true, state: {} });
+      openForAction(continueAction);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state, workspace]);
+
+  const unlinkPortfolio = async () => {
+    if (workspace?.workspace_type !== "upload_portfolio") {
+      handleUnlinkBrokerage(brokerages[0]?.name);
+      return;
+    }
+    setWorkspaceMessage("");
+    setUnlinking(true);
+    try {
+      await workspaceService.unlinkUploadPortfolio(workspace.id);
+      clearUploadedAccounts();
+    } catch (error) {
+      setWorkspaceMessage(error?.message || "Could not unlink portfolio. Please try again.");
+    } finally {
+      setUnlinking(false);
+    }
+  };
 
   const handleConsentAccept = (record) => {
     try {
@@ -735,8 +754,8 @@ export default function BrokeragesAndAccounts() {
               >
                 <Button
                   variant="outlined"
-                  onClick={() => handleUnlinkBrokerage(brokerages[0]?.name)}
-                  disabled={!brokerages.length}
+                  onClick={unlinkPortfolio}
+                  disabled={!brokerages.length || unlinking}
                   sx={{
                     textTransform: "none",
                     borderRadius: 1.5,
@@ -758,9 +777,14 @@ export default function BrokeragesAndAccounts() {
                     },
                   }}
                 >
-                  Unlink Brokerage
+                  {unlinking ? "Unlinking..." : workspace?.workspace_type === "upload_portfolio" ? "Unlink Portfolio" : "Unlink Brokerage"}
                 </Button>
               </Box>
+              {workspaceMessage && (
+                <Typography role="alert" sx={{ color: "#b91c1c", px: 2, pb: 1, fontSize: 13 }}>
+                  {workspaceMessage}
+                </Typography>
+              )}
             </Paper>
 
             <SecurityDataPanel mt={2} onDetails={() => setSecurityDetailsOpen(true)} />

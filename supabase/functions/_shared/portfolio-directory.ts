@@ -161,28 +161,33 @@ export async function tickerExistsForExchange(
   if (!symbol) return false;
 
   if (exchangeCode === "NASDAQ" || exchangeCode === "NYSE") {
-    const { data: financial } = await dashboardClient
+    const { data: financial, error: financialError } = await dashboardClient
       .from("financials")
       .select("ticker")
       .eq("ticker", symbol)
+      .eq("exchange", "US")
       .limit(1)
       .maybeSingle();
+    if (financialError) throw financialError;
     if (financial) return true;
 
-    const { data: price } = await dashboardClient
+    const { data: price, error: priceError } = await dashboardClient
       .from("stock_prices")
       .select("symbol")
       .eq("symbol", symbol)
+      .eq("exchange", "US")
       .limit(1)
       .maybeSingle();
+    if (priceError) throw priceError;
     return Boolean(price);
   }
 
-  const { data: directoryEntry } = await publicClient
+  const { data: directoryEntry, error: directoryError } = await publicClient
     .from("ticker_directory")
     .select("ticker")
     .eq("exchange_code", exchangeCode)
     .eq("ticker", symbol)
     .maybeSingle();
+  if (directoryError) throw directoryError;
   return Boolean(directoryEntry);
 }

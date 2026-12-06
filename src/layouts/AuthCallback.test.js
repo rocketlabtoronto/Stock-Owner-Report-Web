@@ -8,6 +8,7 @@ jest.mock("services/workspaceService", () => ({
   __esModule: true,
   default: { getSession: jest.fn(), resolveWorkspace: jest.fn(), getWorkspaceHoldings: jest.fn() },
   applyWorkspaceAccountsToStore: jest.fn(),
+  getWorkspaceAccountsRevision: jest.fn(() => 0),
 }));
 jest.mock("./brokeragesAndAccounts/workspace/CreateWorkspaceModal", () => () => (
   <div>choose a workspace</div>

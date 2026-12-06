@@ -4,6 +4,7 @@ import { mapWorkspaceAccountsToSpreadsheet } from "./workspaceMappingService";
 
 const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.REACT_APP_SUPABASE_ANON_KEY;
+let accountsRevision = 0;
 
 export const WORKSPACE_PROVIDERS = {
   google: "google",
@@ -101,6 +102,10 @@ const workspaceService = {
     return callFunction("import-portfolio", { body: { workspaceId, rows } });
   },
 
+  unlinkUploadPortfolio(workspaceId) {
+    return callFunction("unlink-upload-portfolio", { body: { workspaceId } });
+  },
+
   getWorkspaceHoldings(workspaceId) {
     return callFunction("get-workspace-holdings", { method: "GET", params: { workspaceId } });
   },
@@ -117,11 +122,26 @@ const workspaceService = {
 // Stores a workspace's saved accounts in the same shape, and through the same
 // store action, as a brokerage connection (see SnapTradeRedirect), so both
 // sources produce their reports through one pipeline.
-export function applyWorkspaceAccountsToStore(accounts) {
-  const { upsertAccount } = useAppStore.getState();
-  mapWorkspaceAccountsToSpreadsheet(accounts).mappedItems.forEach((item) => {
-    upsertAccount({ Account: item.accountRaw, bank: item.bank, holdings: item.holdings });
-  });
+export const getWorkspaceAccountsRevision = () => accountsRevision;
+
+export function clearUploadedAccounts() {
+  accountsRevision += 1;
+  useAppStore.getState().replaceAccounts([]);
+}
+
+export function applyWorkspaceAccountsToStore(accounts, workspaceType, expectedRevision = accountsRevision) {
+  if (expectedRevision !== accountsRevision) return;
+  if (!Array.isArray(accounts)) throw new Error("Workspace accounts could not be loaded.");
+  const mapped = mapWorkspaceAccountsToSpreadsheet(accounts).mappedItems.map((item) => ({
+    Account: item.accountRaw, bank: item.bank, holdings: item.holdings,
+  }));
+  const { upsertAccount, replaceAccounts } = useAppStore.getState();
+  if (workspaceType === "upload_portfolio") {
+    accountsRevision += 1;
+    replaceAccounts(mapped);
+  } else {
+    mapped.forEach(upsertAccount);
+  }
 }
 
 export default workspaceService;

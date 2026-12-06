@@ -130,7 +130,8 @@ serve(async (req: Request) => {
 
   const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
   const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
+  const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+  if (!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY) {
     logger.error("S0", "Stop because server config is incomplete");
     return json(500, { error: "Missing server configuration" });
   }
@@ -139,7 +140,7 @@ serve(async (req: Request) => {
     db: { schema: "public" },
     auth: { persistSession: false },
   });
-  const dashboardClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+  const dashboardClient = createClient(SUPABASE_URL, ANON_KEY, {
     db: { schema: "dashboard" },
     auth: { persistSession: false },
   });
@@ -173,7 +174,13 @@ serve(async (req: Request) => {
     return json(400, { error: "Only Upload Portfolio workspaces accept Excel uploads" });
   }
 
-  const result = await validateRows(supabase, dashboardClient, rows);
+  let result;
+  try {
+    result = await validateRows(supabase, dashboardClient, rows);
+  } catch (error) {
+    logger.error("S3", "Portfolio ticker lookup failed", { message: String(error) });
+    return json(500, { error: "Could not validate portfolio tickers. Please try again." });
+  }
   logger.info("S3", "Validated portfolio upload rows", {
     rowCount: rows.length,
     status: result.status,

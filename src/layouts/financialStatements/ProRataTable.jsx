@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import PropTypes from "prop-types";
 import { AgGridReact } from "ag-grid-react";
+import { Link } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import Button from "@mui/material/Button";
@@ -310,6 +311,7 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
     [orderedColumns]
   );
 
+  const totalsForSizing = useMemo(() => buildTotalRows(columns, rows), [columns, rows]);
   const columnDefs = useMemo(
     () => orderedColumns.map((col) => ({
       headerName: col.name,
@@ -318,7 +320,12 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
       sortable: !holdingColumns.has(col.name),
       filter: false,
       resizable: true,
-      minWidth: minWidthByColumn[col.name] || 140,
+      minWidth: Math.max(
+        minWidthByColumn[col.name] || 140,
+        ...(isMoneyColumn(col)
+          ? [...rows, ...totalsForSizing].map((row) => String(row[col.name] ?? "").length * 12 + 30)
+          : [0])
+      ),
       lockPosition: holdingColumns.has(col.name),
       suppressMovable: holdingColumns.has(col.name),
       suppressMenu: true,
@@ -366,7 +373,7 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
         return { fontSize: 12.5 };
       },
     })),
-    [orderedColumns, moneyColumnNames, unavailableRows, holdingsOnly]
+    [orderedColumns, moneyColumnNames, unavailableRows, holdingsOnly, rows, totalsForSizing]
   );
 
   const rowClassRules = useMemo(
@@ -519,8 +526,9 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
         action={
           <Button
             variant="contained"
-            component="a"
-            href="/brokeragesAndAccounts"
+            component={Link}
+            to="/brokeragesAndAccounts"
+            state={{ continueAction: "upload" }}
             sx={{ textTransform: "none", fontWeight: 600 }}
           >
             Add your portfolio

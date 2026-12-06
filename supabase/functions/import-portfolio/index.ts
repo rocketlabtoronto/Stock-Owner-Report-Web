@@ -43,7 +43,8 @@ serve(async (req: Request) => {
 
   const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
   const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-  if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
+  const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? "";
+  if (!SUPABASE_URL || !SERVICE_ROLE_KEY || !ANON_KEY) {
     logger.error("S0", "Stop because server config is incomplete");
     return json(500, { error: "Missing server configuration" });
   }
@@ -52,7 +53,7 @@ serve(async (req: Request) => {
     db: { schema: "public" },
     auth: { persistSession: false },
   });
-  const dashboardClient = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+  const dashboardClient = createClient(SUPABASE_URL, ANON_KEY, {
     db: { schema: "dashboard" },
     auth: { persistSession: false },
   });
@@ -98,7 +99,13 @@ serve(async (req: Request) => {
     if (!Number.isFinite(quantity) || quantity <= 0) {
       return json(400, { error: `Invalid share quantity for ${ticker}` });
     }
-    const tickerValid = await tickerExistsForExchange(supabase, dashboardClient, row.exchangeCode, ticker);
+    let tickerValid;
+    try {
+      tickerValid = await tickerExistsForExchange(supabase, dashboardClient, row.exchangeCode, ticker);
+    } catch (error) {
+      logger.error("S3", "Portfolio ticker lookup failed", { message: String(error) });
+      return json(500, { error: "Could not validate portfolio tickers. Please try again." });
+    }
     if (!tickerValid) {
       return json(400, { error: `${ticker} could not be validated on ${row.exchangeCode}` });
     }

@@ -90,6 +90,82 @@ test("SnapTrade browser endpoints retain wildcard preflight headers", async () =
   }
 });
 
+test("unlink uploaded portfolio authorizes its owner and deletes only that workspace's accounts", async () => {
+  const deleted = [];
+  let workspace = { id: "w1", email: "owner@example.test", workspace_type: "upload_portfolio" };
+  let deleteError = null;
+  const client = {
+    auth: { getUser: async () => ({ data: { user: { id: "u1", email: "owner@example.test" } }, error: null }) },
+    from(table) {
+      if (table === "workspaces") return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: workspace, error: null }) }) }) };
+      assert.equal(table, "workspace_accounts");
+      return { delete: () => ({ eq: async (column, value) => {
+        deleted.push([column, value]);
+        return { error: deleteError };
+      } }) };
+    },
+  };
+  const handler = loadEndpoint("unlink-upload-portfolio", { createClient: () => client });
+  const call = (id = "w1", token = "token") => handler(request("POST", { workspaceId: id }, { authorization: `Bearer ${token}` }));
+  assert.equal((await handler(request("POST", { workspaceId: "w1" }))).status, 401);
+  workspace = { ...workspace, email: "other@example.test" };
+  assert.equal((await call()).status, 403);
+  workspace = { ...workspace, email: "owner@example.test", workspace_type: "connect_brokerage" };
+  assert.equal((await call()).status, 400);
+  assert.deepEqual(deleted, []);
+  workspace.workspace_type = "upload_portfolio";
+  deleteError = { message: "failed" };
+  assert.equal((await call()).status, 500);
+  deleteError = null;
+  assert.equal((await call()).status, 200);
+  assert.deepEqual(deleted, [["workspace_id", "w1"], ["workspace_id", "w1"]]);
+});
+
+test("upload validation reads US tickers as anon and reports lookup failures", async () => {
+  const keys = [];
+  let lookupError = null;
+  const publicRows = {
+    workspaces: [{ id: "w1", email: "owner@example.test", workspace_type: "upload_portfolio" }],
+    financial_institution_aliases: [{ alias: "questrade", institution_code: "q" }],
+    financial_institutions: [{ code: "q", display_name: "Questrade" }],
+    exchange_aliases: [{ alias: "nyse", exchange_code: "NYSE" }],
+    exchanges: [{ code: "NYSE", display_name: "NYSE" }],
+  };
+  const createClient = (_url, key, options) => {
+    keys.push(key);
+    const dashboard = options.db.schema === "dashboard";
+    return {
+      auth: { getUser: async () => ({ data: { user: { id: "u1", email: "owner@example.test" } }, error: null }) },
+      from(table) {
+        let rows = dashboard ? [{ ticker: "AXP", exchange: "US" }] : [...(publicRows[table] || [])];
+        const query = {
+          select: () => query,
+          eq: (column, value) => { rows = rows.filter((row) => row[column] === value); return query; },
+          ilike: (column, value) => { rows = rows.filter((row) => row[column].toLowerCase() === value.toLowerCase()); return query; },
+          limit: () => query,
+          maybeSingle: async () => ({ data: rows[0] ?? null, error: dashboard ? lookupError : null }),
+        };
+        return query;
+      },
+    };
+  };
+  const handler = loadEndpoint("validate-portfolio-upload", {
+    env: { SUPABASE_ANON_KEY: "test-anon" },
+    createClient,
+  });
+  const call = () => handler(request("POST", { workspaceId: "w1", rows: [
+    { ticker: "AXP", quantity: 1, accountName: "Test", financialInstitution: "Questrade", exchange: "NYSE" },
+  ] }, { authorization: "Bearer token" }));
+  const valid = await call();
+  assert.equal(valid.status, 200);
+  assert.equal((await valid.json()).status, "valid");
+  assert.deepEqual(keys.slice(0, 2), ["test-service-role", "test-anon"]);
+  lookupError = { message: "permission denied" };
+  const failed = await call();
+  assert.equal(failed.status, 500);
+  assert.match((await failed.json()).error, /Could not validate/);
+});
+
 test("password endpoints preserve origin rejection and preflight policies", async () => {
   for (const name of [
     "send-password-reset-link-email",

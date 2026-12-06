@@ -5,7 +5,7 @@ import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
-import workspaceService, { applyWorkspaceAccountsToStore } from "services/workspaceService";
+import workspaceService, { applyWorkspaceAccountsToStore, getWorkspaceAccountsRevision } from "services/workspaceService";
 import { useWorkspaceStore } from "stores/useWorkspaceStore";
 import {
   ACTION_TO_WORKSPACE_TYPE,
@@ -44,8 +44,9 @@ export default function AuthCallback() {
 
         if (result.workspace) {
           setWorkspace(result.workspace);
+          const revision = getWorkspaceAccountsRevision();
           const holdings = await workspaceService.getWorkspaceHoldings(result.workspace.id);
-          applyWorkspaceAccountsToStore(holdings?.accounts);
+          applyWorkspaceAccountsToStore(holdings?.accounts, result.workspace.workspace_type, revision);
         }
 
         // Checkout needs only the account. A new user chooses a workspace type when they

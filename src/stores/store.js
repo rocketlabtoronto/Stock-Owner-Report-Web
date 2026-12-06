@@ -97,6 +97,7 @@ export const useAppStore = create(
   persist(
     (set) => ({
       accounts: [],
+      replaceAccounts: (accounts) => set({ accounts: applyFakeEquitiesToAccounts(accounts) }),
       upsertAccount: (item) =>
         set((state) => {
           const list = [...asArray(state.accounts)];

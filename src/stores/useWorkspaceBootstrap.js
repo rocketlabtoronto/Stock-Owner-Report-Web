@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useWorkspaceStore } from "./useWorkspaceStore";
-import workspaceService, { applyWorkspaceAccountsToStore } from "../services/workspaceService";
+import workspaceService, { applyWorkspaceAccountsToStore, getWorkspaceAccountsRevision } from "../services/workspaceService";
 
 // Lets a returning user land on their existing workspace without re-clicking a
 // sign-in button, as long as their Supabase Auth session (OAuth) is still
@@ -24,8 +24,9 @@ export default function useWorkspaceBootstrap() {
         if (!result?.workspace) return;
 
         setWorkspace(result.workspace);
+        const revision = getWorkspaceAccountsRevision();
         const holdings = await workspaceService.getWorkspaceHoldings(result.workspace.id);
-        applyWorkspaceAccountsToStore(holdings?.accounts);
+        applyWorkspaceAccountsToStore(holdings?.accounts, result.workspace.workspace_type, revision);
       } catch (error) {
         console.error("Workspace bootstrap failed:", error);
       }

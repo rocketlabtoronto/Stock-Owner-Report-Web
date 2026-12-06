@@ -101,15 +101,26 @@ test("tickerExistsForExchange checks dashboard data for NASDAQ/NYSE and ticker_d
     ticker_directory: [{ exchange_code: "TSX", ticker: "RY" }],
   });
   const dashboardClient = makeTable({
-    financials: [{ ticker: "AAPL" }],
-    stock_prices: [{ symbol: "MSFT" }],
+    financials: [{ ticker: "AAPL", exchange: "US" }, { ticker: "AXP", exchange: "US" }, { ticker: "CAT", exchange: "US" }],
+    stock_prices: [{ symbol: "MSFT", exchange: "US" }, { symbol: "COP", exchange: "US" }, { symbol: "DHR", exchange: "US" }, { symbol: "FOREIGN", exchange: "TSX" }],
   });
 
   assert.equal(await tickerExistsForExchange(publicClient, dashboardClient, "NASDAQ", "AAPL"), true);
   assert.equal(await tickerExistsForExchange(publicClient, dashboardClient, "NYSE", "MSFT"), true);
+  for (const ticker of ["AXP", "CAT", "COP", "DHR"]) {
+    assert.equal(await tickerExistsForExchange(publicClient, dashboardClient, "NYSE", ticker), true);
+  }
+  assert.equal(await tickerExistsForExchange(publicClient, dashboardClient, "NYSE", "FOREIGN"), false);
   assert.equal(await tickerExistsForExchange(publicClient, dashboardClient, "NASDAQ", "NOPE"), false);
   assert.equal(await tickerExistsForExchange(publicClient, dashboardClient, "TSX", "RY"), true);
   assert.equal(await tickerExistsForExchange(publicClient, dashboardClient, "TSX", "ZZZ"), false);
+});
+
+test("ticker lookup reports database errors instead of claiming the symbol does not exist", async () => {
+  const error = new Error("permission denied");
+  const failed = { from: () => ({ select() { return this; }, eq() { return this; }, limit() { return this; }, maybeSingle: async () => ({ data: null, error }) }) };
+  await assert.rejects(tickerExistsForExchange(makeTable({}), failed, "NYSE", "AXP"), error);
+  await assert.rejects(tickerExistsForExchange(failed, makeTable({}), "TSX", "RY"), error);
 });
 
 test("resolveAuthenticatedCaller requires a bearer token that Supabase Auth accepts", async () => {

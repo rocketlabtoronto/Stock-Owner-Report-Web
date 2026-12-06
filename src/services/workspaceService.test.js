@@ -1,5 +1,6 @@
 import { supabase } from "../supabaseClient";
-import workspaceService from "./workspaceService";
+import workspaceService, { applyWorkspaceAccountsToStore, clearUploadedAccounts, getWorkspaceAccountsRevision } from "./workspaceService";
+import { useAppStore } from "../stores/store";
 
 jest.mock("../supabaseClient", () => ({
   supabase: { auth: { signInWithOAuth: jest.fn(), signOut: jest.fn() } },
@@ -44,4 +45,18 @@ test("unsupported providers are rejected before starting OAuth", () => {
 test("signing out ends this browser's session without signing out the user's other devices", () => {
   workspaceService.signOut();
   expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+});
+
+test("uploaded accounts are replaced, unlink clears them, and stale loads cannot restore them", () => {
+  const account = (name, symbol) => ({ Account: `Questrade - ${name}`, holdings: [{ Symbol: symbol }] });
+  applyWorkspaceAccountsToStore([account("Old", "AXP")], "upload_portfolio");
+  const staleRevision = getWorkspaceAccountsRevision();
+  clearUploadedAccounts();
+  expect(useAppStore.getState().accounts).toEqual([]);
+  applyWorkspaceAccountsToStore([account("Old", "AXP")], "upload_portfolio", staleRevision);
+  expect(useAppStore.getState().accounts).toEqual([]);
+  applyWorkspaceAccountsToStore([account("New", "CAT")], "upload_portfolio");
+  expect(useAppStore.getState().accounts.map((item) => item.Account)).toEqual(["Questrade - New"]);
+  applyWorkspaceAccountsToStore([], "upload_portfolio");
+  expect(useAppStore.getState().accounts).toEqual([]);
 });
