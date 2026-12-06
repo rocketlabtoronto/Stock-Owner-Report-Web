@@ -30,6 +30,7 @@ function buildHoldingMeta(allAccounts, holding) {
     accountName: owningAccount?.accountNumber || "",
     financialInstitution: owningAccount?.brokerageName || "",
     exchange: holding?.Market || "",
+    companyLogo: holding?.companyLogo || "",
   };
 }
 

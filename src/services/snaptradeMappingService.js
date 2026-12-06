@@ -45,6 +45,9 @@ const mapPositionsToHoldings = (positions = []) =>
       Symbol: resolveSymbol(position),
       Market: resolveMarket(position),
       Quantity: String(position?.units ?? ""),
+      ...(position?.symbol?.symbol?.description
+        ? { companyName: position.symbol.symbol.description }
+        : {}),
       currentPrice: Number.isFinite(price) ? price : null,
       marketValue: Number.isFinite(marketValue) ? marketValue : null,
     };

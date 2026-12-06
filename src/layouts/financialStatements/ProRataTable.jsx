@@ -91,28 +91,44 @@ const EditStateContext = createContext(null);
 // A holding with no figures keeps its name and gets a tag saying why its row is empty.
 function CompanyCellRenderer(params) {
   const tag = params.node?.rowPinned ? "" : params.tagFor?.(params.data);
-  if (!tag) return <span>{params.value}</span>;
+  const logo = params.node?.rowPinned ? "" : params.data?.__holding?.companyLogo;
+  const localLogo =
+    typeof logo === "string" &&
+    /^\/logos\/companies\/[a-z0-9._-]+\.(svg|png|jpe?g|webp)$/i.test(logo);
   return (
     <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 1, height: "100%" }}>
       <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis" }}>
         {params.value}
       </Box>
-      <Box
-        component="span"
-        sx={{
-          flexShrink: 0,
-          px: 0.75,
-          borderRadius: "9px",
-          background: "#e8ebef",
-          color: "#4b5563",
-          fontSize: 10.5,
-          fontWeight: 600,
-          lineHeight: "18px",
-          whiteSpace: "nowrap",
-        }}
-      >
-        {tag}
-      </Box>
+      {localLogo && (
+        <img
+          key={logo}
+          src={logo}
+          alt=""
+          onError={(event) => {
+            event.currentTarget.hidden = true;
+          }}
+          style={{ width: 18, height: 18, objectFit: "contain", flexShrink: 0 }}
+        />
+      )}
+      {tag && (
+        <Box
+          component="span"
+          sx={{
+            flexShrink: 0,
+            px: 0.75,
+            borderRadius: "9px",
+            background: "#e8ebef",
+            color: "#4b5563",
+            fontSize: 10.5,
+            fontWeight: 600,
+            lineHeight: "18px",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {tag}
+        </Box>
+      )}
     </Box>
   );
 }
@@ -226,25 +242,26 @@ function ActionsCellRenderer(params) {
 
 function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetry }) {
   const gridApiRef = useRef(null);
-  const columnApiRef = useRef(null);
   const resizeTimeoutRef = useRef(null);
   const [editingHoldingId, setEditingHoldingId] = useState(null);
   const [savingHoldingId, setSavingHoldingId] = useState(null);
   const [draftQuantity, setDraftQuantity] = useState("");
   const [editError, setEditError] = useState("");
   const autoSizeAllColumns = useCallback(() => {
-    if (!columnApiRef.current) return;
-    const allColumns = columnApiRef.current.getAllColumns() || [];
+    if (!gridApiRef.current) return;
+    const allColumns = gridApiRef.current.getAllGridColumns() || [];
     if (!allColumns.length) return;
-    columnApiRef.current.autoSizeColumns(
+    gridApiRef.current.autoSizeColumns(
       allColumns.map((column) => column.getId()),
       false
     );
   }, []);
+  const holdingsOnlyRef = useRef(false);
   const sizeColumnsToFit = useCallback(() => {
     if (!gridApiRef.current) return;
-    gridApiRef.current.sizeColumnsToFit();
-  }, []);
+    if (holdingsOnlyRef.current) autoSizeAllColumns();
+    else gridApiRef.current.sizeColumnsToFit();
+  }, [autoSizeAllColumns]);
   const scheduleResize = useCallback(() => {
     if (resizeTimeoutRef.current) {
       clearTimeout(resizeTimeoutRef.current);
@@ -274,6 +291,7 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
   );
   // No holding in the account has figures: show an explanation and just list the holdings.
   const holdingsOnly = rows.length > 0 && unavailableRows.size === rows.length;
+  holdingsOnlyRef.current = holdingsOnly;
   const loadFailed = holdingsOnly && rows.some((row) => row.__loadFailed);
 
   // Sort columns according to preferred order, then any others
@@ -684,11 +702,9 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
           }}
           onGridReady={(params) => {
             gridApiRef.current = params.api;
-            columnApiRef.current = params.columnApi;
-            autoSizeAllColumns();
             sizeColumnsToFit();
           }}
-          onFirstDataRendered={autoSizeAllColumns}
+          onFirstDataRendered={sizeColumnsToFit}
           onGridSizeChanged={scheduleResize}
           headerHeight={36}
           defaultColDef={{

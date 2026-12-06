@@ -26,7 +26,7 @@ test("the selected account tab applies to both the balance sheet and the income 
   const { result: balance, unmount } = renderHook(() => useFinancialStatement(balanceSheet));
   act(() => balance.current.selectAccount("Second - 2"));
   await waitFor(() =>
-    expect(balance.current.aggregatedData.rows[0]?.Company).toBe("SECOND (SECOND)")
+    expect(balance.current.aggregatedData.rows[0]?.Company).toBe("SECOND")
   );
   unmount();
 
@@ -34,7 +34,7 @@ test("the selected account tab applies to both the balance sheet and the income 
   expect(income.current.selectedAccount.id).toBe("Second - 2");
   await waitFor(() => expect(income.current.loading).toBe(false));
   expect(income.current.aggregatedData.rows.map((row) => row.Company)).toEqual([
-    "SECOND (SECOND)",
+    "SECOND",
   ]);
 });
 
@@ -54,11 +54,11 @@ test("a slow previous account cannot replace the selected account's financial re
 
   act(() => result.current.selectAccount("Second - 2"));
   await waitFor(() => expect(result.current.loading).toBe(false));
-  expect(result.current.aggregatedData.rows[0].Company).toBe("SECOND (SECOND)");
+  expect(result.current.aggregatedData.rows[0].Company).toBe("SECOND");
   await act(async () => {
     resolveFirst([]);
   });
-  expect(result.current.aggregatedData.rows[0].Company).toBe("SECOND (SECOND)");
+  expect(result.current.aggregatedData.rows[0].Company).toBe("SECOND");
 });
 
 test("reload fetches the selected account's figures again after a failed load", async () => {
@@ -82,7 +82,7 @@ test("removing a selected account falls back to an available account and empty p
 
   mockAccounts = [mockAccounts[0]];
   rerender();
-  await waitFor(() => expect(result.current.aggregatedData.rows[0]?.Company).toBe("FIRST (FIRST)"));
+  await waitFor(() => expect(result.current.aggregatedData.rows[0]?.Company).toBe("FIRST"));
   expect(result.current.selectedAccount.id).toBe("First - 1");
 
   mockAccounts = [];

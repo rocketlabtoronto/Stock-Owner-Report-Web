@@ -32,7 +32,7 @@ test("balance sheet uses each tag's latest non-null value and preserves money ro
       balanceSheet
     )
   ).toEqual({
-    Company: "TEST (TEST)",
+    Company: "TEST",
     "Shares Owned": "10",
     "Ownership Share": "~ 1 in 1,000 shares",
     Currency: "USD",
@@ -57,7 +57,7 @@ test("income statement maps all report fields and writes large ownership ratios 
       incomeStatement
     )
   ).toEqual({
-    Company: "TEST (TEST)",
+    Company: "TEST",
     "Shares Owned": "10",
     "Ownership Share": "~ 1 in 2,000,000 shares",
     Currency: "USD",
@@ -102,7 +102,7 @@ test.each([0, -1, null, "invalid"])(
       [financial("SharesOutstanding", shares), financial("Assets", 20000)],
       balanceSheet
     );
-    expect(row.Company).toBe("TEST (TEST)");
+    expect(row.Company).toBe("TEST");
     expect(row["Shares Owned"]).toBe("10");
     const { Company, "Shares Owned": sharesOwned, Currency, ...figures } = row;
     expect(Object.values(figures)).toEqual(Array(5).fill("N/A"));
@@ -130,8 +130,8 @@ test("TSX rows use the issuer's own currency and name, per account, from one sha
   expect(rows.map((row) => [row.Company, row.Currency, row.Assets, row["Cash & Equivalents"]])).toEqual([
     ["Royal Bank Of Canada (RY)", "CAD", "CA$1,000", "N/A"],
     ["Royal Bank Of Canada (RY)", "CAD", "CA$400", "N/A"],
-    ["NONE (NONE)", "N/A", "N/A", "N/A"],
-    ["US (US)", "USD", "$500", "N/A"],
+    ["NONE", "N/A", "N/A", "N/A"],
+    ["US", "USD", "$500", "N/A"],
   ]);
   expect(rows[0]["Ownership Share"]).toBe("~ 1 in 40 shares");
   expect(rows[2]["Shares Owned"]).toBe("5");
@@ -289,8 +289,17 @@ test("a failed ticker produces an N/A row without discarding successful holdings
       getFinancials
     );
     expect(rows.map((row) => row.Assets)).toEqual(["$20", "N/A"]);
-    expect(rows[1].Company).toBe("FAIL (FAIL)");
+    expect(rows[1].Company).toBe("FAIL");
   } finally {
     errorLog.mockRestore();
   }
+});
+
+test("company names use the appropriate exchange and ticker only when the name is unknown", () => {
+  const row = (Symbol, Market) => createFinancialRow({ Symbol, Market, Quantity: 1 }, null, balanceSheet).Company;
+  expect(row("ADBE", "NASDAQ")).toMatch(/^ADOBE INC\. \(ADBE\)$/);
+  expect(row("NVDA", "NASDAQ")).toMatch(/^NVIDIA CORP \(NVDA\)$/);
+  expect(row("WU", "NYSE")).toMatch(/^Western Union CO \(WU\)$/);
+  expect(row("ADBE", "TSX")).toBe("ADBE");
+  expect(createFinancialRow({ Symbol: "TEST", Quantity: 1, companyName: "Example" }, null, balanceSheet).Company).toBe("Example (TEST)");
 });

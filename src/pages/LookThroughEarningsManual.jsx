@@ -785,6 +785,12 @@ function StockOwnersReportManual() {
         </Body>
       </ExampleBox>
 
+      <Body>
+        If your account is on the five-holding preview, you&apos;ll see a Subscribe prompt when
+        that account has six or more equity holdings. With five or fewer, you won&apos;t see the
+        prompt. Each account is counted separately.
+      </Body>
+
       <Body style={{ fontWeight: 500, fontSize: 16 }}>
         The point is simple: you can stop guessing what your portfolio might do — and start measuring what your
         businesses are actually producing for you as an owner.

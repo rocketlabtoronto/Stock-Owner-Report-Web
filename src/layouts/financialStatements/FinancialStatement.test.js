@@ -47,6 +47,7 @@ beforeEach(() => {
     accountNumber: "123",
     logo: "/logo.png",
     isAvailable: true,
+    holdings: Array.from({ length: 6 }, (_, index) => ({ Symbol: `TEST${index}`, Quantity: "1" })),
   };
   mockStatement = {
     loading: false,
@@ -92,6 +93,25 @@ test.each([
     ...mockStatement.aggregatedData,
   });
   expect(screen.queryByRole("menu")).toBeNull();
+});
+
+test("the preview banner follows the selected account's holding count, not the share quantities", () => {
+  const first = mockStatement.selectedAccount;
+  const second = { ...first, id: "Broker - 456", holdings: Array(5).fill({ Quantity: "100000" }) };
+  const { rerender } = render(<FinancialStatement report={balanceSheet} />);
+  expect(ProRataTable.mock.lastCall[0].paywall.enabled).toBe(true);
+  mockStatement.selectedAccount = second;
+  rerender(<FinancialStatement report={balanceSheet} />);
+  expect(ProRataTable.mock.lastCall[0].paywall.enabled).toBe(false);
+  mockStatement.selectedAccount = first;
+  rerender(<FinancialStatement report={balanceSheet} />);
+  expect(ProRataTable.mock.lastCall[0].paywall.enabled).toBe(true);
+});
+
+test.each([0, 4, 5, 6])("shows the preview banner only above five holdings (%i)", (count) => {
+  mockStatement.selectedAccount.holdings = Array(count).fill({ Quantity: "100000" });
+  render(<FinancialStatement report={balanceSheet} />);
+  expect(ProRataTable.mock.lastCall[0].paywall.enabled).toBe(count > 5);
 });
 
 test.each([

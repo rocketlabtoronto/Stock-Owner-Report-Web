@@ -1,5 +1,6 @@
 import { dataExchangeOf, splitAccountLabel, unsupportedMarketsOf } from "utils/portfolioSchema";
 import { UNAVAILABLE, formatMoney } from "utils/reportCurrency";
+import secCompanyNames from "assets/sec-company-names.json";
 
 // dashboard.financials holds U.S. listings, which report in U.S. dollars.
 const US_DATA_CURRENCY = "USD";
@@ -38,7 +39,7 @@ const wholeNumberFormatter = new Intl.NumberFormat("en-US", { maximumFractionDig
 // `source` says what the financials are denominated in and, when known, the company's name
 // and whether it reports the way a bank does.
 export function createFinancialRow(
-  { Symbol, Quantity },
+  { Symbol, Quantity, Market, companyName: holdingName },
   financials,
   report,
   source = { currency: US_DATA_CURRENCY }
@@ -48,7 +49,15 @@ export function createFinancialRow(
   const row = Object.fromEntries(report.columns.map(({ name }) => [name, UNAVAILABLE]));
   // Row metadata, not a column: lets the table explain a bank's missing profit lines.
   if (isBank) row.__bank = true;
-  row.Company = `${companyName || Symbol} (${Symbol})`;
+  const ticker = String(Symbol || "").trim();
+  const market = String(Market || "")
+    .trim()
+    .toUpperCase();
+  const name = String(
+    companyName || holdingName || secCompanyNames[`${market}:${ticker.toUpperCase()}`] || ""
+  ).trim();
+  row.Company =
+    name && name.toUpperCase() !== ticker.toUpperCase() ? `${name} (${ticker})` : ticker;
   if (isNaN(quantity) || quantity <= 0) return row;
   row["Shares Owned"] = wholeNumberFormatter.format(quantity);
   // Amounts cannot be shown truthfully without knowing their currency.

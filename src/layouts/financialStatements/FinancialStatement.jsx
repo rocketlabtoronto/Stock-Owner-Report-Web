@@ -205,7 +205,7 @@ export default function FinancialStatement({ report }) {
           loading={loading}
           data={aggregatedData}
           paywall={{
-            enabled: hasRows && needsSubscription,
+            enabled: needsSubscription && selectedAccount?.holdings?.length > 5,
             signedIn,
             onSignIn: () => setSignIn({}),
             onSubscribe: handleSubscribe,

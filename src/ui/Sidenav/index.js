@@ -12,7 +12,8 @@ function Sidenav({ routes }) {
   const [{ miniSidenav }, dispatch] = useCustomController();
   const { pathname } = useLocation();
   const itemName = pathname.split("/")[1];
-  const isSignedIn = useAccount().status === "signedIn";
+  const accountStatus = useAccount().status;
+  const isSignedIn = accountStatus === "signedIn";
 
   useEffect(() => {
     const handleResize = () => setMiniSidenav(dispatch, window.innerWidth < 1200);
@@ -27,7 +28,15 @@ function Sidenav({ routes }) {
         {routes
           .filter((route) => !route.hidden)
           .map(({ key, route, name, icon }) => (
-            <NavLink to={route} key={key}>
+            <NavLink
+              to={
+                accountStatus === "signedOut" &&
+                (key === "balanceSheet" || key === "incomeStatement")
+                  ? "/brokeragesAndAccounts"
+                  : route
+              }
+              key={key}
+            >
               <SidenavItem name={name} icon={icon} active={key === itemName} />
             </NavLink>
           ))}
