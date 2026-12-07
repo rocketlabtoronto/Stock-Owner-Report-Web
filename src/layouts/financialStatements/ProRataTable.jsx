@@ -33,10 +33,11 @@ import {
 } from "utils/reportCurrency";
 ModuleRegistry.registerModules([AllCommunityModule]);
 
+const reportFontFamily = '"Inter", "Helvetica Neue", Arial, sans-serif';
 const agGridOverrides = {
-  "& .ag-header-cell-text": { fontSize: 11, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", color: "#374151" },
-  "& .ag-header-cell": { paddingLeft: "12px", paddingRight: "12px" },
-  "& .ag-cell": { paddingLeft: "12px", paddingRight: "12px", fontSize: 12.5 },
+  "& .ag-header-cell-text": { fontSize: 10.5, fontWeight: 700, letterSpacing: "0.03em", textTransform: "uppercase", color: "#374151" },
+  "& .ag-header-cell": { paddingLeft: "6px", paddingRight: "6px", fontFamily: reportFontFamily },
+  "& .ag-cell": { paddingLeft: "6px", paddingRight: "6px", fontSize: 11.5, fontFamily: reportFontFamily },
   "& .ag-row": { borderColor: "#f0f2f5" },
   "& .ag-header": { borderBottom: "2px solid #0d1b2a", background: "#f8f9fb" },
   "& .ag-pinned-bottom-floating-bottom": { borderTop: "2px solid #0d1b2a" },
@@ -78,12 +79,27 @@ const preferredOrder = [
 // Columns that describe the holding rather than a prorated amount: not totaled or sorted.
 const holdingColumns = new Set(HOLDING_COLUMNS);
 const minWidthByColumn = {
-  Company: 250,
-  "Shares Owned": 130,
-  "Ownership Share": 220,
-  Currency: 105,
-  "Cash & Equivalents": 175,
+  Company: 155,
+  "Shares Owned": 76,
+  "Ownership Share": 120,
+  Currency: 65,
 };
+
+function minimumValueWidth(column, rows, totals, context) {
+  if (column === "Company" || column === "Currency") return minWidthByColumn[column];
+  const longest = [...rows, ...totals].reduce((width, row) => {
+    const text = String(row[column] ?? "");
+    let textWidth = text.length * 12;
+    if (context) {
+      context.font = `700 11.5px ${reportFontFamily}`;
+      const boldWidth = context.measureText(text).width;
+      context.font = `400 11.5px ${reportFontFamily}`;
+      textWidth = Math.max(boldWidth, context.measureText(text).width);
+    }
+    return Math.max(width, textWidth);
+  }, 0);
+  return Math.max(minWidthByColumn[column] || 85, Math.ceil(longest + 16));
+}
 
 // Edit/Save/Cancel state lives in ProRataTable. The grid renders cells inside this React
 // tree, so the cell renderers read that state live through context.
@@ -92,14 +108,22 @@ const EditStateContext = createContext(null);
 // A holding with no figures keeps its name and gets a tag saying why its row is empty.
 function CompanyCellRenderer(params) {
   const tag = params.node?.rowPinned ? "" : params.tagFor?.(params.data);
+  const companyParts = !params.node?.rowPinned && typeof params.value === "string"
+    ? params.value.match(/^(.*) \(([^()]+)\)$/)
+    : null;
   const logo = params.node?.rowPinned ? "" : params.data?.__holding?.companyLogo;
   const localLogo =
     typeof logo === "string" &&
     /^\/logos\/companies\/[a-z0-9._-]+\.(svg|png|jpe?g|webp)$/i.test(logo);
   return (
     <Box component="span" sx={{ display: "flex", alignItems: "center", gap: 1, height: "100%" }}>
-      <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis" }}>
-        {params.value}
+      <Box component="span" sx={{ display: "flex", minWidth: 0 }}>
+        <Box component="span" sx={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+          {companyParts ? companyParts[1] : params.value}
+        </Box>
+        {companyParts && (
+          <Box component="span" sx={{ flexShrink: 0 }}>&nbsp;({companyParts[2]})</Box>
+        )}
       </Box>
       {localLogo && (
         <img
@@ -248,6 +272,21 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
   const [savingHoldingId, setSavingHoldingId] = useState(null);
   const [draftQuantity, setDraftQuantity] = useState("");
   const [editError, setEditError] = useState("");
+  const [fontRevision, setFontRevision] = useState(0);
+  useEffect(() => {
+    const fonts = document.fonts;
+    if (!fonts) return undefined;
+    let active = true;
+    const remeasure = () => {
+      if (active) setFontRevision((revision) => revision + 1);
+    };
+    fonts.ready.then(remeasure);
+    fonts.addEventListener("loadingdone", remeasure);
+    return () => {
+      active = false;
+      fonts.removeEventListener("loadingdone", remeasure);
+    };
+  }, []);
   const autoSizeAllColumns = useCallback(() => {
     if (!gridApiRef.current) return;
     const allColumns = gridApiRef.current.getAllGridColumns() || [];
@@ -312,6 +351,20 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
   );
 
   const totalsForSizing = useMemo(() => buildTotalRows(columns, rows), [columns, rows]);
+  const measuredWidths = useMemo(() => {
+    const context = document.createElement("canvas").getContext("2d");
+    return Object.fromEntries(
+      orderedColumns.map((col) => [
+        col.name,
+        minimumValueWidth(col.name, rows, totalsForSizing, context),
+      ])
+    );
+    // Font loads can change measured widths without changing the rows.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderedColumns, rows, totalsForSizing, fontRevision]);
+  useEffect(() => {
+    scheduleResize();
+  }, [measuredWidths, scheduleResize]);
   const columnDefs = useMemo(
     () => orderedColumns.map((col) => ({
       headerName: col.name,
@@ -320,12 +373,7 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
       sortable: !holdingColumns.has(col.name),
       filter: false,
       resizable: true,
-      minWidth: Math.max(
-        minWidthByColumn[col.name] || 140,
-        ...(isMoneyColumn(col)
-          ? [...rows, ...totalsForSizing].map((row) => String(row[col.name] ?? "").length * 12 + 30)
-          : [0])
-      ),
+      minWidth: measuredWidths[col.name],
       lockPosition: holdingColumns.has(col.name),
       suppressMovable: holdingColumns.has(col.name),
       suppressMenu: true,
@@ -364,16 +412,16 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
             background: "#fff9c4",
             fontWeight: "bold",
             textAlign: moneyColumnNames.includes(col.name) ? "right" : undefined,
-            fontSize: 12.5,
+            fontSize: 11.5,
           };
         }
         if (moneyColumnNames.includes(col.name)) {
-          return { textAlign: "right", fontSize: 12.5 };
+          return { textAlign: "right", fontSize: 11.5 };
         }
-        return { fontSize: 12.5 };
+        return { fontSize: 11.5 };
       },
     })),
-    [orderedColumns, moneyColumnNames, unavailableRows, holdingsOnly, rows, totalsForSizing]
+    [orderedColumns, moneyColumnNames, unavailableRows, holdingsOnly, measuredWidths]
   );
 
   const rowClassRules = useMemo(
@@ -392,8 +440,8 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
     if (!hasEditableRows) return columnDefs;
     const pinnedAwareStyle = (params) =>
       params.node.rowPinned
-        ? { background: "#fff9c4", fontWeight: "bold", fontSize: 12.5 }
-        : { fontSize: 12.5 };
+        ? { background: "#fff9c4", fontWeight: "bold", fontSize: 11.5 }
+        : { fontSize: 11.5 };
     return [
       ...columnDefs.map((colDef) =>
         colDef.field === "Shares Owned"
@@ -411,8 +459,9 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
         cellRenderer: ActionsCellRenderer,
         // Pinned so Edit/Save/Cancel stay in view when the table scrolls sideways.
         pinned: "right",
-        width: 150,
-        minWidth: 150,
+        width: 118,
+        minWidth: 118,
+        suppressSizeToFit: true,
         resizable: false,
         suppressMovable: true,
         sortable: false,
@@ -714,12 +763,13 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
           }}
           onFirstDataRendered={sizeColumnsToFit}
           onGridSizeChanged={scheduleResize}
+          onRowDataUpdated={scheduleResize}
           headerHeight={36}
           defaultColDef={{
-            wrapHeaderText: false,
-            autoHeaderHeight: false,
+            wrapHeaderText: true,
+            autoHeaderHeight: true,
             suppressMenu: true,
-            cellStyle: { fontSize: 12.5 },
+            cellStyle: { fontSize: 11.5 },
           }}
         />
         </EditStateContext.Provider>

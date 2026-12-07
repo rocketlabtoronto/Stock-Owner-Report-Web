@@ -27,6 +27,8 @@ Both financial pages use [FinancialStatement](../src/layouts/financialStatements
 prorated metric = metric value / shares outstanding * quantity held
 ```
 
+The tables use compact columns and wrapped headings to fit typical desktop screens without horizontal scrolling. Amount and total widths are measured so their digits remain visible; unusually large values or narrow screens can still scroll horizontally. Long company names may be ellipsized, but their ticker remains visible and the full name is available in the tooltip.
+
 Every account's report, in both workflows, shows three holding columns before the prorated figures:
 
 - **Shares Owned** is the quantity held in the selected account, displayed as a whole number (a fractional holding is rounded for display only).
