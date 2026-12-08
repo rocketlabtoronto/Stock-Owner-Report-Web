@@ -19,18 +19,24 @@ test("Microsoft requests the email scope required to create a workspace", async 
   await expect(workspaceService.signInWithProvider("microsoft", redirectTo)).resolves.toBe(result);
   expect(supabase.auth.signInWithOAuth).toHaveBeenCalledWith({
     provider: "azure",
-    options: { redirectTo, scopes: "email" },
+    options: { redirectTo, scopes: "email", queryParams: { prompt: "select_account" } },
   });
 });
 
-test.each([
-  ["google", "google"],
-  ["linkedin", "linkedin_oidc"],
-])("%s keeps its existing provider and redirect options", (key, provider) => {
-  workspaceService.signInWithProvider(key, redirectTo);
+test("Google shows its account chooser instead of silently reusing the browser's Google session", () => {
+  workspaceService.signInWithProvider("google", redirectTo);
 
   expect(supabase.auth.signInWithOAuth).toHaveBeenCalledWith({
-    provider,
+    provider: "google",
+    options: { redirectTo, queryParams: { prompt: "select_account" } },
+  });
+});
+
+test("LinkedIn keeps its existing provider and redirect options", () => {
+  workspaceService.signInWithProvider("linkedin", redirectTo);
+
+  expect(supabase.auth.signInWithOAuth).toHaveBeenCalledWith({
+    provider: "linkedin_oidc",
     options: { redirectTo },
   });
 });

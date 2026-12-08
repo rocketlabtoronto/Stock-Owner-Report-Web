@@ -58,9 +58,13 @@ const workspaceService = {
   signInWithProvider(providerKey, redirectTo) {
     const provider = WORKSPACE_PROVIDERS[providerKey];
     if (!provider) throw new Error(`Unsupported sign-in provider: ${providerKey}`);
+    // Signing out of the app cannot sign out of the provider without signing the user out of
+    // Gmail/Outlook too, so Google and Microsoft are asked to show their account chooser instead
+    // of silently reusing the browser's provider session. LinkedIn has no equivalent parameter.
+    const selectAccount = provider === "google" || provider === "azure" ? { queryParams: { prompt: "select_account" } } : {};
     return supabase.auth.signInWithOAuth({
       provider,
-      options: { redirectTo, ...(provider === "azure" ? { scopes: "email" } : {}) },
+      options: { redirectTo, ...(provider === "azure" ? { scopes: "email" } : {}), ...selectAccount },
     });
   },
 
