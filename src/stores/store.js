@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { accountSourceOf, splitAccountLabel } from "utils/portfolioSchema";
 
 const FAKE_EQUITY_ENABLED =
   String(process.env.REACT_APP_FAKE_EQUITY || process.env.REACT_FAKE_EQUITY || "").toLowerCase() ===
@@ -91,8 +92,6 @@ const applyFakeEquitiesToAccounts = (accounts) => {
     return { ...account, holdings: augmented };
   });
 };
-const manualBrokerageName = (item) => String(item?.Account || "").split(" - ")[0];
-
 export const useAppStore = create(
   persist(
     (set) => ({
@@ -127,8 +126,10 @@ export const useAppStore = create(
           };
 
           const originalAccounts = asArray(state.accounts);
-          const accounts = originalAccounts.filter((item) =>
-            shouldKeepBrokerage(manualBrokerageName(item))
+          const accounts = originalAccounts.filter(
+            (item) =>
+              accountSourceOf(item) === "excel_upload" ||
+              shouldKeepBrokerage(splitAccountLabel(item?.Account)[0])
           );
 
           return {

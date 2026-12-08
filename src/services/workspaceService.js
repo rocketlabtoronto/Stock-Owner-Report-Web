@@ -1,5 +1,8 @@
 import { supabase } from "../supabaseClient";
 import { useAppStore } from "../stores/store";
+import { useAuthStore } from "../stores/useAuthStore";
+import { useReportAccountStore } from "../stores/useReportAccountStore";
+import { accountSourceOf } from "../utils/portfolioSchema";
 import { mapWorkspaceAccountsToSpreadsheet } from "./workspaceMappingService";
 
 const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL;
@@ -127,6 +130,24 @@ export const getWorkspaceAccountsRevision = () => accountsRevision;
 export function clearUploadedAccounts() {
   accountsRevision += 1;
   useAppStore.getState().replaceAccounts([]);
+}
+
+export function clearBrokerageAccounts(brokerageName) {
+  if (!String(brokerageName || "").trim()) throw new Error("Choose a brokerage to unlink.");
+
+  accountsRevision += 1;
+  useAppStore.getState().unlinkBrokerage(brokerageName);
+
+  const { accounts, setSnapTradeLastConnectedAt } = useAppStore.getState();
+  const { selectedAccountId, selectAccount } = useReportAccountStore.getState();
+  if (selectedAccountId && !accounts.some((account) => account.Account === selectedAccountId)) {
+    selectAccount(null);
+  }
+
+  if (!accounts.some((account) => accountSourceOf(account) === "brokerage_connection")) {
+    setSnapTradeLastConnectedAt(null);
+    useAuthStore.getState().setSnapTradeContext(null, null);
+  }
 }
 
 export function applyWorkspaceAccountsToStore(accounts, workspaceType, expectedRevision = accountsRevision) {

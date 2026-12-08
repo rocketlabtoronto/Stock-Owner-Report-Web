@@ -34,14 +34,16 @@ import { SUPPORTED_MARKETS } from "utils/portfolioSchema";
 import SignInModal from "./workspace/SignInModal";
 import UploadPortfolioDialog from "./workspace/UploadPortfolioDialog";
 import { ACTION_TO_WORKSPACE_TYPE, setPendingWorkspaceAction } from "./workspace/workspaceActions";
-import workspaceService, { clearUploadedAccounts } from "services/workspaceService";
+import workspaceService, {
+  clearBrokerageAccounts,
+  clearUploadedAccounts,
+} from "services/workspaceService";
 
 const CONSENT_STORAGE_KEY = "brokerage_consent";
 
 export default function BrokeragesAndAccounts() {
   const accounts = useAppStore((state) => state.accounts);
   const snapTradeLastConnectedAt = useAppStore((state) => state.snapTradeLastConnectedAt);
-  const handleUnlinkBrokerage = useAppStore((state) => state.unlinkBrokerage);
   const workspace = useWorkspaceStore((state) => state.workspace);
   const isSignedIn = useAccount().status === "signedIn";
   const location = useLocation();
@@ -96,17 +98,17 @@ export default function BrokeragesAndAccounts() {
   }, [location.state, workspace]);
 
   const unlinkPortfolio = async () => {
-    if (workspace?.workspace_type !== "upload_portfolio") {
-      handleUnlinkBrokerage(brokerages[0]?.name);
-      return;
-    }
     setWorkspaceMessage("");
     setUnlinking(true);
     try {
-      await workspaceService.unlinkUploadPortfolio(workspace.id);
-      clearUploadedAccounts();
+      if (workspace?.workspace_type === "upload_portfolio") {
+        await workspaceService.unlinkUploadPortfolio(workspace.id);
+        clearUploadedAccounts();
+      } else {
+        clearBrokerageAccounts(brokerageToUnlink?.name);
+      }
     } catch (error) {
-      setWorkspaceMessage(error?.message || "Could not unlink portfolio. Please try again.");
+      setWorkspaceMessage(error?.message || "Could not unlink. Please try again.");
     } finally {
       setUnlinking(false);
     }
@@ -125,6 +127,9 @@ export default function BrokeragesAndAccounts() {
   const brokerages = useMemo(
     () => groupBrokerageAccounts(accounts, calculatedBalances),
     [accounts, calculatedBalances]
+  );
+  const brokerageToUnlink = brokerages.find((brokerage) =>
+    brokerage.accounts.some((account) => account.source === "brokerage_connection")
   );
 
   const formattedConnectedAt = snapTradeLastConnectedAt
@@ -755,7 +760,12 @@ export default function BrokeragesAndAccounts() {
                 <Button
                   variant="outlined"
                   onClick={unlinkPortfolio}
-                  disabled={!brokerages.length || unlinking}
+                  disabled={
+                    unlinking ||
+                    (workspace?.workspace_type === "upload_portfolio"
+                      ? !brokerages.length
+                      : !brokerageToUnlink)
+                  }
                   sx={{
                     textTransform: "none",
                     borderRadius: 1.5,

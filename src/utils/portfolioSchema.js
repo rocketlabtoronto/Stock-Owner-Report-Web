@@ -17,6 +17,13 @@ export const marketOf = (holding) =>
 export const unsupportedMarketsOf = (holdings) =>
   holdings.map(marketOf).filter((market) => !supportedMarkets.has(market));
 
+// Untagged accounts come from Connect a Brokerage.
+export const accountSourceOf = (account) =>
+  Array.isArray(account?.holdings) &&
+  account.holdings.some((holding) => holding?.source === "excel_upload")
+    ? "excel_upload"
+    : "brokerage_connection";
+
 // Tickers repeat across exchanges (T is AT&T in the US and TELUS on TSX), so company data is
 // looked up by exchange as well as ticker. Unrecognized markets have no data exchange.
 export const dataExchangeOf = (holding) => DATA_EXCHANGE_BY_MARKET[marketOf(holding)];

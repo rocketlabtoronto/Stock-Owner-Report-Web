@@ -20,11 +20,11 @@ import PropTypes from "prop-types";
 const SECTIONS = [
   {
     title: "Local device storage",
-    body: "When you connect a brokerage, certain account and portfolio data is stored in your browser's localStorage to power the dashboard. This data stays on your device and is not transmitted to The Stock Owner's Report servers beyond what is needed to load the dashboard. It will persist across sessions until you Sign Out or manually clear your browser storage.",
+    body: "The dashboard caches account and portfolio data in your browser's localStorage and can reload accounts saved in your workspace. Signing out ends your session but keeps the cached portfolio data.",
   },
   {
     title: "How to remove local data",
-    body: 'You can remove all locally stored dashboard data at any time by clicking the "Clear local data" button on this page. You can also sign out, which clears session data. Clearing browser storage through your browser settings will also remove this data.',
+    body: '"Unlink Brokerage" removes that brokerage\'s cached accounts and holdings, while keeping other brokerages and uploaded portfolios. Unlinking the last brokerage also clears this browser\'s SnapTrade connection details. Saved brokerage workspace data is not deleted and may load again on refresh or sign-in. To remove all data stored by this site, clear its storage in your browser settings.',
   },
   {
     title: "Brokerage credentials",
@@ -74,7 +74,7 @@ export default function SecurityDetailsModal({ open, onClose }) {
           </Link>
         </Box>
         <Typography sx={{ fontSize: 12, color: "#9CA3AF", display: "block", mt: 0.75 }}>
-          Last updated: 2026-02-18
+          Last updated: 2026-12-08
         </Typography>
       </DialogContent>
 

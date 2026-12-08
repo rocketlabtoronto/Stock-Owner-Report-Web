@@ -20,13 +20,13 @@ import Typography from "@mui/material/Typography";
 import PropTypes from "prop-types";
 
 // Bump this string whenever the consent text changes materially.
-export const ACCEPTANCE_VERSION = "connect_v1_2026-02-18";
+export const ACCEPTANCE_VERSION = "connect_v2_2026-12-08";
 
 const CHECKBOXES = [
   {
     key: "localStorage",
     label: "Local device storage",
-    body: "I understand that The Stock Owner's Report may store certain account and portfolio details locally in my browser (localStorage) to operate the dashboard. This local data remains on my device unless I Sign Out or clear browser storage.",
+    body: 'I understand that The Stock Owner\'s Report caches account and portfolio details in my browser (localStorage). "Unlink Brokerage" removes that brokerage\'s cached accounts and holdings. Signing out does not clear this data. Saved workspace data may load again when I refresh or sign in.',
   },
   {
     key: "credentials",

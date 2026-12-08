@@ -1,5 +1,10 @@
 import { logoFromBank } from "utils/brokerageLogos";
-import { dataExchangeOf, splitAccountLabel, unsupportedMarketsOf } from "utils/portfolioSchema";
+import {
+  accountSourceOf,
+  dataExchangeOf,
+  splitAccountLabel,
+  unsupportedMarketsOf,
+} from "utils/portfolioSchema";
 
 const holdingsOf = (account) => (Array.isArray(account?.holdings) ? account.holdings : []);
 const symbolOf = (holding) => holding.Symbol || holding.symbol;
@@ -38,10 +43,7 @@ export function groupBrokerageAccounts(accounts = [], balances = {}) {
       brokerageLogo: logoFromBank(item.bank),
       accountType: "Account",
       accountNumber,
-      // Workspace uploads carry a source. Untagged accounts come from Connect a Brokerage.
-      source: holdings.some((holding) => holding.source === "excel_upload")
-        ? "excel_upload"
-        : "brokerage_connection",
+      source: accountSourceOf(item),
       equitiesValue,
       holdings,
       validHoldingsCount: holdings.filter(isValidHolding).length,

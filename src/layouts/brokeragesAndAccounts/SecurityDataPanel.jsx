@@ -81,7 +81,7 @@ export default function SecurityDataPanel({ onDetails, mt = 0 }) {
           [
             DevicesOutlinedIcon,
             "Local Device Storage",
-            "Dashboard data is stored in your browser to power the interface. It remains on your device and is not uploaded to our servers.",
+            "Unlink Brokerage removes that brokerage's cached data from this browser. Saved workspace data is kept and may reload on refresh or sign-in.",
           ],
           [
             AccountBalanceOutlinedIcon,
