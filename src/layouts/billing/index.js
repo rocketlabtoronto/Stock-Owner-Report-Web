@@ -21,6 +21,29 @@ const ACTIVATION_POLLS = 20;
 
 const bodyText = { fontSize: 14, lineHeight: 1.65, color: "#374151" };
 const primaryButton = { mt: 2.5, textTransform: "none", fontWeight: 600 };
+const optionButton = {
+  height: 44,
+  borderRadius: 0,
+  fontSize: 14,
+  fontWeight: 600,
+  letterSpacing: 0,
+  textTransform: "none",
+  "&:hover": { transform: "none" },
+  "&:focus-visible": { outline: "2px solid #0d1b2a", outlineOffset: 2 },
+};
+const payButton = {
+  ...optionButton,
+  backgroundColor: "#0d1b2a",
+  border: "1px solid #0d1b2a",
+  color: "#ffffff",
+  "&:hover": { backgroundColor: "#1f3247", borderColor: "#1f3247", transform: "none" },
+};
+const referButton = {
+  ...optionButton,
+  border: "1px solid #d6d9de",
+  color: "#0d1b2a",
+  "&:hover": { borderColor: "#0d1b2a", backgroundColor: "#f7f7f5", transform: "none" },
+};
 
 // Payment and code redemption both return here after sign-in.
 function Billing() {
@@ -149,18 +172,22 @@ function Billing() {
     });
   } else {
     content = (
-      <>
-        <Button variant="outlined" sx={{ ...primaryButton, mt: 0 }}
+      <CustomBox display="flex" flexDirection="column" gap={1}>
+        <Button variant="contained" fullWidth sx={payButton}
           onClick={() => signedIn ? setPaySelected(true) : setSignInAction(SUBSCRIBE_ACTION)}>
           Pay with Stripe
         </Button>
         {showCheckout && <Typography role="status" sx={bodyText}>Checkout is not available right now.</Typography>}
         {referralUrl ? (
-          <Button href={referralUrl} sx={{ textTransform: "none", mt: 1 }}>Refer three friends</Button>
+          <Button variant="outlined" fullWidth href={referralUrl} sx={referButton}>Refer three friends</Button>
         ) : (
-          <Typography sx={{ ...bodyText, mt: 1.5 }}>Refer three friends · Currently unavailable</Typography>
+          <CustomBox display="flex" alignItems="center" justifyContent="space-between" flexWrap="wrap"
+            sx={{ minHeight: 44, px: 2, py: 1, columnGap: 2, rowGap: 0.25, border: "1px solid #e5e7eb", backgroundColor: "#f7f7f5" }}>
+            <Typography sx={{ fontSize: 14, fontWeight: 600, color: "#4b5563", whiteSpace: "nowrap" }}>Refer three friends</Typography>
+            <Typography sx={{ fontSize: 12, color: "#4b5563", whiteSpace: "nowrap" }}>Currently unavailable</Typography>
+          </CustomBox>
         )}
-      </>
+      </CustomBox>
     );
   }
 
@@ -184,13 +211,14 @@ function Billing() {
             }}
           >
             <CustomTypography
+              component="h1"
               sx={{
-                fontSize: 11,
+                fontSize: 20,
                 fontWeight: 700,
-                letterSpacing: 3,
-                color: "#6b7280",
-                textTransform: "uppercase",
-                mb: 2,
+                lineHeight: 1.3,
+                letterSpacing: "-0.01em",
+                color: "#0d1b2a",
+                mb: 2.5,
                 fontFamily: '"Inter", "Helvetica Neue", Arial, sans-serif',
               }}
             >
@@ -198,10 +226,21 @@ function Billing() {
             </CustomTypography>
             {content}
             {!checking && !awaitingActivation && !showCheckout && (
-              <AccessCodeForm key={account.email || "guest"} signedIn={signedIn}
-                resume={location.state?.resumeRedemption === true}
-                onResume={finishResume}
-                onSignIn={() => setSignInAction(REDEEM_ACTION)} />
+              <>
+                {subscribed ? (
+                  <CustomBox sx={{ my: 3, borderTop: "1px solid #e5e7eb" }} />
+                ) : (
+                  <CustomBox display="flex" alignItems="center" gap={1.5} sx={{ my: 2.5 }} aria-hidden="true">
+                    <CustomBox flex={1} sx={{ borderTop: "1px solid #e5e7eb" }} />
+                    <Typography sx={{ fontSize: 12, color: "#6b7280" }}>or</Typography>
+                    <CustomBox flex={1} sx={{ borderTop: "1px solid #e5e7eb" }} />
+                  </CustomBox>
+                )}
+                <AccessCodeForm key={account.email || "guest"} signedIn={signedIn}
+                  resume={location.state?.resumeRedemption === true}
+                  onResume={finishResume}
+                  onSignIn={() => setSignInAction(REDEEM_ACTION)} />
+              </>
             )}
             {showCheckout && <Button onClick={() => setPaySelected(false)} sx={{ mt: 2, textTransform: "none" }}>Other access options</Button>}
           </Card>
