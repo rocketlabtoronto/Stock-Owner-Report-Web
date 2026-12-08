@@ -127,7 +127,7 @@ test.each([
   expect(tableProps.paywall).toMatchObject({ enabled, signedIn: true });
 });
 
-test("Subscribe takes a signed-in user to checkout and a signed-out user through sign-in first", () => {
+test("Subscribe shows the billing options before requiring sign-in", () => {
   mockAccount = { status: "signedIn", email: "owner@example.com" };
   const { unmount } = render(<FinancialStatement report={balanceSheet} />);
   act(() => ProRataTable.mock.calls[0][0].paywall.onSubscribe());
@@ -140,8 +140,8 @@ test("Subscribe takes a signed-in user to checkout and a signed-out user through
   mockAccount = { status: "signedOut" };
   render(<FinancialStatement report={balanceSheet} />);
   act(() => ProRataTable.mock.calls[0][0].paywall.onSubscribe());
-  expect(mockNavigate).not.toHaveBeenCalled();
-  expect(screen.getByRole("dialog").textContent).toBe("sign in, then subscribe");
+  expect(mockNavigate).toHaveBeenCalledWith("/billing");
+  expect(screen.queryByRole("dialog")).toBeNull();
 });
 
 test.each([true, false])("disables exports while loading or when no rows exist", (loading) => {

@@ -7,10 +7,7 @@ import CustomTypography from "components/CustomTypography";
 import DashboardLayout from "ui/LayoutContainers/DashboardLayout";
 import DashboardNavbar from "ui/Navbars/DashboardNavbar";
 import SignInModal from "layouts/brokeragesAndAccounts/workspace/SignInModal";
-import {
-  CHECKOUT_PATH,
-  SUBSCRIBE_ACTION,
-} from "layouts/brokeragesAndAccounts/workspace/workspaceActions";
+import { CHECKOUT_PATH } from "layouts/brokeragesAndAccounts/workspace/workspaceActions";
 import { useAppStore } from "stores/store";
 import { useAccount, useSubscription } from "stores/useSessionStore";
 import { useWorkspaceStore } from "stores/useWorkspaceStore";
@@ -46,11 +43,7 @@ export default function FinancialStatement({ report }) {
   const workspace = useWorkspaceStore((state) => state.workspace);
   const hasRows = aggregatedData.rows.length > 0;
   const closeExportMenu = () => setExportAnchor(null);
-  // Signed-in users go straight to checkout; everyone else signs in first and is returned to it.
-  const handleSubscribe = () => {
-    if (signedIn) navigate(CHECKOUT_PATH);
-    else setSignIn({ pendingAction: SUBSCRIBE_ACTION });
-  };
+  const handleSubscribe = () => navigate(CHECKOUT_PATH);
   const exportReport = (exporter) => {
     exporter({
       title: report.title,

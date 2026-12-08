@@ -1,4 +1,4 @@
-import { createElement, useEffect, useState } from "react";
+import { createElement, useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import Button from "@mui/material/Button";
 import Card from "@mui/material/Card";
@@ -10,8 +10,9 @@ import DashboardNavbar from "ui/Navbars/DashboardNavbar";
 import CustomBox from "components/CustomBox";
 import CustomTypography from "components/CustomTypography";
 import SignInModal from "layouts/brokeragesAndAccounts/workspace/SignInModal";
-import { SUBSCRIBE_ACTION } from "layouts/brokeragesAndAccounts/workspace/workspaceActions";
+import { PENDING_CODE_KEY, REDEEM_ACTION, SUBSCRIBE_ACTION } from "layouts/brokeragesAndAccounts/workspace/workspaceActions";
 import { refreshSubscription, useAccount, useSubscription } from "stores/useSessionStore";
+import AccessCodeForm from "./AccessCodeForm";
 
 // Stripe confirms a payment to our webhook separately from sending the customer back here, so
 // the subscription can take a few seconds to appear.
@@ -21,8 +22,7 @@ const ACTIVATION_POLLS = 20;
 const bodyText = { fontSize: 14, lineHeight: 1.65, color: "#374151" };
 const primaryButton = { mt: 2.5, textTransform: "none", fontWeight: 600 };
 
-// Checkout. A subscription belongs to the account the user signs in with, so signed-out
-// visitors sign in first and are returned here (see AuthCallback).
+// Payment and code redemption both return here after sign-in.
 function Billing() {
   const pricingTableId = process.env.REACT_APP_STRIPE_PRICING_TABLE_ID;
   const publishableKey = process.env.REACT_APP_STRIPE_PUBLISHABLE_KEY;
@@ -30,7 +30,9 @@ function Billing() {
   const navigate = useNavigate();
   const account = useAccount();
   const subscription = useSubscription();
-  const [signInOpen, setSignInOpen] = useState(false);
+  const [signInAction, setSignInAction] = useState(null);
+  const [paySelected, setPaySelected] = useState(location.state?.showCheckout === true);
+  const referralUrl = process.env.REACT_APP_REFERRAL_URL;
   const [activationTimedOut, setActivationTimedOut] = useState(false);
 
   // Stripe's Pricing Table redirects back here with ?session_id={CHECKOUT_SESSION_ID}
@@ -40,7 +42,9 @@ function Billing() {
   const checking = account.status === "loading" || (signedIn && subscription.status === "loading");
   const subscribed = signedIn && subscription.status === "subscribed";
   const awaitingActivation = returnedFromCheckout && signedIn && subscription.status === "none";
-  const showCheckout = signedIn && subscription.status === "none" && !returnedFromCheckout;
+  const showCheckout = paySelected && signedIn && subscription.status === "none" && !returnedFromCheckout;
+  const hasGrant = subscribed && Boolean(subscription.accessCodeExpiresAt);
+  const finishResume = useCallback(() => navigate("/billing", { replace: true }), [navigate]);
 
   useEffect(() => {
     if (!awaitingActivation || activationTimedOut) return undefined;
@@ -94,29 +98,17 @@ function Billing() {
         <Typography sx={bodyText}>Checking your account…</Typography>
       </CustomBox>
     );
-  } else if (!signedIn) {
-    content = (
-      <>
-        <Typography sx={bodyText}>
-          Sign in or create your account with Google, Microsoft, or LinkedIn to subscribe. Your
-          subscription is linked to the account you sign in with.
-        </Typography>
-        <Button variant="contained" onClick={() => setSignInOpen(true)} sx={primaryButton}>
-          Sign in to subscribe
-        </Button>
-      </>
-    );
   } else if (subscribed) {
     content = (
       <>
-        <Typography sx={{ ...bodyText, fontWeight: 700, color: "#0d1b2a" }}>
-          {returnedFromCheckout
+        <Typography role="status" sx={{ ...bodyText, fontWeight: 700, color: "#0d1b2a" }}>
+          {hasGrant ? "Free access activated through December 31, 2027" : returnedFromCheckout
             ? "Payment successful. Your subscription is active."
             : "Your subscription is active."}
         </Typography>
         <Typography sx={bodyText}>
           It is linked to {account.email}
-          {paidThrough ? `, and the current period runs through ${paidThrough}` : ""}.
+          {!hasGrant && paidThrough ? `, and the current period runs through ${paidThrough}` : ""}.
         </Typography>
         <Button variant="contained" onClick={() => navigate("/balanceSheet")} sx={primaryButton}>
           View your reports
@@ -147,9 +139,7 @@ function Billing() {
         <Typography sx={bodyText}>Payment successful. Activating your subscription…</Typography>
       </CustomBox>
     );
-  } else if (!pricingTableId || !publishableKey) {
-    content = <Typography sx={bodyText}>Checkout is not available right now.</Typography>;
-  } else {
+  } else if (showCheckout && pricingTableId && publishableKey) {
     // The email is fixed in checkout, which is what links the payment to this account.
     content = createElement("stripe-pricing-table", {
       "data-testid": "pricing-table",
@@ -157,6 +147,21 @@ function Billing() {
       "publishable-key": publishableKey,
       "customer-email": account.email,
     });
+  } else {
+    content = (
+      <>
+        <Button variant="outlined" sx={{ ...primaryButton, mt: 0 }}
+          onClick={() => signedIn ? setPaySelected(true) : setSignInAction(SUBSCRIBE_ACTION)}>
+          Pay with Stripe
+        </Button>
+        {showCheckout && <Typography role="status" sx={bodyText}>Checkout is not available right now.</Typography>}
+        {referralUrl ? (
+          <Button href={referralUrl} sx={{ textTransform: "none", mt: 1 }}>Refer three friends</Button>
+        ) : (
+          <Typography sx={{ ...bodyText, mt: 1.5 }}>Refer three friends · Currently unavailable</Typography>
+        )}
+      </>
+    );
   }
 
   return (
@@ -189,14 +194,30 @@ function Billing() {
                 fontFamily: '"Inter", "Helvetica Neue", Arial, sans-serif',
               }}
             >
-              Billing
+              Subscribe
             </CustomTypography>
             {content}
+            {!checking && !awaitingActivation && !showCheckout && (
+              <AccessCodeForm key={account.email || "guest"} signedIn={signedIn}
+                resume={location.state?.resumeRedemption === true}
+                onResume={finishResume}
+                onSignIn={() => setSignInAction(REDEEM_ACTION)} />
+            )}
+            {showCheckout && <Button onClick={() => setPaySelected(false)} sx={{ mt: 2, textTransform: "none" }}>Other access options</Button>}
           </Card>
         </CustomBox>
       </CustomBox>
-      {signInOpen && (
-        <SignInModal open onClose={() => setSignInOpen(false)} pendingAction={SUBSCRIBE_ACTION} />
+      {signInAction && (
+        <SignInModal open onClose={() => {
+          setSignInAction(null);
+          if (signInAction === REDEEM_ACTION) {
+            try {
+              sessionStorage.removeItem(PENDING_CODE_KEY);
+            } catch (error) {
+              console.warn("Could not clear the pending redemption from this tab:", error);
+            }
+          }
+        }} pendingAction={signInAction} />
       )}
     </DashboardLayout>
   );

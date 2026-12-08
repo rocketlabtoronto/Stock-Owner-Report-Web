@@ -155,5 +155,5 @@ export default function SignInModal({ open, onClose, pendingAction }) {
 SignInModal.propTypes = {
   open: PropTypes.bool.isRequired,
   onClose: PropTypes.func.isRequired,
-  pendingAction: PropTypes.oneOf(["upload", "brokerage", "subscribe"]),
+  pendingAction: PropTypes.oneOf(["upload", "brokerage", "subscribe", "redeem"]),
 };

@@ -87,10 +87,14 @@ const workspaceService = {
     return callFunction("resolve-workspace", { method: "GET" });
   },
 
-  // Whether the signed-in account has a paid subscription. Pass the token when one is already
+  // Whether the signed-in account has full report access. Pass the token when one is already
   // in hand: the auth client must not be asked for its session from inside its own callback.
   getSubscription(accessToken) {
     return callFunction("get-subscription", { method: "GET", accessToken });
+  },
+
+  redeemAccessCode(code) {
+    return callFunction("get-subscription", { body: { code } });
   },
 
   createWorkspace(workspaceType) {

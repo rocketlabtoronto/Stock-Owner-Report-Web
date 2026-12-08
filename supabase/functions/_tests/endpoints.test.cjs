@@ -440,6 +440,56 @@ test("get-subscription reports a paid, unexpired subscription for the signed-in 
   assert.equal(signedOut.status, 401);
 });
 
+test("code redemption persists only the caller's grant, never payment fields, and stops at Toronto midnight", async (t) => {
+  const cutoff = "2028-01-01T05:00:00.000Z";
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse(cutoff) - 1 });
+  const user = { id: "owner", email: "owner@example.test" };
+  const owner = { email: user.email, access_code_expires_at: null };
+  const other = { email: "other@example.test", access_code_expires_at: null };
+  const users = [owner, other];
+  const client = fakeWorkspaceClient({ user, data: { users } });
+  const handler = loadEndpoint("get-subscription", {
+    env: { SUBSCRIPTION_ACCESS_CODE: "Sample" },
+    createClient: () => client,
+  });
+  const post = (code) => handler(authedRequest("POST", { code, email: other.email }));
+  const read = async () => (await handler(authedRequest("GET"))).json();
+  assert.equal((await handler(request("POST", { code: "sample" }))).status, 401);
+  for (const invalid of ["Wrong", "sam ple", "---", null]) {
+    const response = await post(invalid);
+    assert.equal(response.status, 400);
+    assert.doesNotMatch((await response.json()).error, /sample/i);
+    assert.equal(owner.access_code_expires_at, null);
+  }
+  for (const value of ["SAMPLE", "sample", "  SaM-ple  "]) {
+    const response = await post(value);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).accessCodeExpiresAt, cutoff);
+    assert.equal((await read()).subscribed, true);
+    assert.deepEqual(owner, { email: user.email, access_code_expires_at: cutoff });
+    assert.equal(other.access_code_expires_at, null);
+  }
+  t.mock.timers.setTime(Date.parse(cutoff));
+  assert.equal((await post("sample")).status, 410);
+  assert.equal((await read()).subscribed, false);
+  t.mock.timers.setTime(Date.parse(cutoff) + 1);
+  assert.equal((await read()).accessCodeExpiresAt, null);
+
+  // An existing payment outlasting the grant is neither shortened nor extended.
+  t.mock.timers.setTime(Date.parse(cutoff) - 1000);
+  Object.assign(owner, {
+    stripe_customer_id: "cus_paid", subscription_interval: "month",
+    last_payment_at: "2027-12-15T12:00:00.000Z",
+  });
+  const before = { ...owner };
+  assert.equal((await post("sample")).status, 200);
+  assert.deepEqual(owner, before);
+  t.mock.timers.setTime(Date.parse(cutoff));
+  assert.deepEqual(await read(), {
+    email: owner.email, subscribed: true, expiresAt: "2028-01-15T12:00:00.000Z", accessCodeExpiresAt: null,
+  });
+});
+
 // Mirrors src/services/encryptionService.js so test fixtures decrypt correctly
 // against the real authenticate-user handler (no mocking of the crypto itself).
 async function encryptPasswordForTest(password) {
@@ -540,10 +590,18 @@ test("authenticate-user verifies credentials against public.users via the servic
 function fakeWorkspaceClient({ user, data = {} }) {
   function builder(table, rows) {
     let filtered = Array.isArray(rows) ? [...rows] : [];
+    let updateValues;
+    const applyUpdate = () => {
+      if (updateValues) filtered.forEach((row) => Object.assign(row, updateValues));
+    };
     const self = {
       select: () => self,
       eq: (column, value) => {
         filtered = filtered.filter((row) => String(row[column]) === String(value));
+        return self;
+      },
+      is: (column, value) => {
+        filtered = filtered.filter((row) => row[column] === value);
         return self;
       },
       in: (column, values) => {
@@ -558,22 +616,25 @@ function fakeWorkspaceClient({ user, data = {} }) {
       },
       order: () => self,
       limit: () => self,
-      maybeSingle: async () => ({ data: filtered[0] ?? null, error: null }),
-      single: async () =>
-        filtered[0]
+      then: (resolve) => {
+        applyUpdate();
+        resolve({ data: filtered, error: null });
+      },
+      maybeSingle: async () => { applyUpdate(); return { data: filtered[0] ?? null, error: null }; },
+      single: async () => {
+        applyUpdate();
+        return filtered[0]
           ? { data: filtered[0], error: null }
-          : { data: null, error: { message: "not found" } },
+          : { data: null, error: { message: "not found" } };
+      },
       insert: (value) => {
         const row = { id: `new-${table}-id`, ...value };
         (data[table] ||= []).push(row);
         return builder(table, [row]);
       },
       update: (value) => {
-        const updated = filtered.map((row) => ({ ...row, ...value }));
-        data[table] = (data[table] || []).map((row) =>
-          updated.find((u) => u.id === row.id) || row
-        );
-        return builder(table, updated);
+        updateValues = value;
+        return self;
       },
       upsert: (value) => builder(table, Array.isArray(value) ? value : [value]),
     };

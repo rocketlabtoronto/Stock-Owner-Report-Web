@@ -7,6 +7,8 @@ export const ACTION_TO_WORKSPACE_TYPE = {
 
 // Subscribing starts with the same sign-in; afterwards the user continues to checkout.
 export const SUBSCRIBE_ACTION = "subscribe";
+export const REDEEM_ACTION = "redeem";
+export const PENDING_CODE_KEY = "sor_pending_access_code";
 export const CHECKOUT_PATH = "/billing";
 
 export function setPendingWorkspaceAction(action) {

@@ -18,6 +18,8 @@ Open <http://localhost:3000> for the landing page or `/brokeragesAndAccounts` fo
 
 Environment files are ignored. All `REACT_APP_*` values are public browser configuration; keep backend secrets out of them. Stripe settings are optional. Keep `REACT_APP_FAKE_EQUITY=false` for real portfolios; `REACT_APP_DISABLE_SNAPTRADE=true` enables CSV-only operation.
 
+For Subscribe access codes, apply [the grant migration](supabase/migrations/20261208063000_add_access_code_grant.sql), set `SUBSCRIPTION_ACCESS_CODE` in the target project's **Supabase Edge Function Secrets**, and release `get-subscription` before the frontend. Locally, use the ignored `supabase/functions/.env` file. Never put the code in a `REACT_APP_*` variable. The optional public `REACT_APP_REFERRAL_URL` links to the existing referral program.
+
 Commit [package-lock.json](package-lock.json) when dependencies change. [.npmrc](.npmrc) preserves CRA 5's required legacy peer resolution; the explicit AJV 8 development dependency keeps its Webpack validators compatible.
 
 `xlsx` (SheetJS, used for the Upload Portfolio template/parsing) is installed from the SheetJS CDN tarball, not the npm registry: the public registry's last published version (0.18.5) predates fixes for known prototype-pollution/ReDoS issues. Upgrade by changing the pinned tarball URL in `package.json`'s `dependencies`, e.g. `https://cdn.sheetjs.com/xlsx-<version>/xlsx-<version>.tgz`, and re-run `npm install`.

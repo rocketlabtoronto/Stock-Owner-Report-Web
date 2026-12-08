@@ -4,7 +4,7 @@ import { accountFromSession, forgetSessionProvider } from "../utils/sessionAccou
 import { useWorkspaceStore } from "./useWorkspaceStore";
 
 // Who is signed in with Google, Microsoft or LinkedIn, as reported by Supabase Auth, and whether
-// that account has a paid subscription. Kept in memory only: the auth client owns the stored
+// that account has full report access. Kept in memory only: the auth client owns the stored
 // session and reports it again on every page load. `subscription` is null until it has been
 // checked for the signed-in account.
 export const useSessionStore = create(() => ({
@@ -14,32 +14,66 @@ export const useSessionStore = create(() => ({
 }));
 
 let authListener = null;
+let subscriptionRevision = 0;
+let expiryTimer;
 
-// Asks the server whether the signed-in account is subscribed. An answer that arrives after
-// sign-out, or for a previous account, is dropped.
+function storeSubscription(result) {
+  const subscription = {
+    subscribed: result.subscribed,
+    expiresAt: result.expiresAt ?? null,
+    ...(result.accessCodeExpiresAt ? { accessCodeExpiresAt: result.accessCodeExpiresAt } : {}),
+  };
+  useSessionStore.setState({ subscription });
+  clearTimeout(expiryTimer);
+  const deadlines = [subscription.expiresAt, subscription.accessCodeExpiresAt]
+    .map((value) => Date.parse(value))
+    .filter((time) => time > Date.now());
+  if (subscription.subscribed && deadlines.length) {
+    const deadline = Math.min(...deadlines);
+    const schedule = () => {
+      const remaining = deadline - Date.now();
+      if (remaining > 0) {
+        expiryTimer = setTimeout(schedule, Math.min(remaining, 2 ** 31 - 1));
+      } else {
+        // Expire the known grant immediately, even offline, then check for any renewal.
+        storeSubscription({
+          ...subscription,
+          subscribed: !subscription.expiresAt || Date.parse(subscription.expiresAt) > Date.now(),
+          accessCodeExpiresAt: Date.parse(subscription.accessCodeExpiresAt) > Date.now()
+            ? subscription.accessCodeExpiresAt : null,
+        });
+        refreshSubscription();
+      }
+    };
+    schedule();
+  }
+  return subscription;
+}
+
 export async function refreshSubscription(accessToken) {
   const email = useSessionStore.getState().account?.email;
   if (!email) return null;
-
-  let subscription;
+  const revision = ++subscriptionRevision;
   try {
     const result = await workspaceService.getSubscription(accessToken);
-    subscription = {
-      subscribed: Boolean(result?.subscribed),
-      expiresAt: result?.expiresAt ?? null,
-    };
+    if (revision !== subscriptionRevision || useSessionStore.getState().account?.email !== email) return null;
+    return storeSubscription(result);
   } catch (error) {
     console.error("Subscription status could not be checked:", error);
-    // Keep the last known answer; without one, the account is treated as not subscribed.
-    subscription = useSessionStore.getState().subscription ?? {
-      subscribed: false,
-      expiresAt: null,
-    };
+    if (revision !== subscriptionRevision || useSessionStore.getState().account?.email !== email) return null;
+    return useSessionStore.getState().subscription ?? storeSubscription({ subscribed: false });
   }
+}
 
-  if (useSessionStore.getState().account?.email !== email) return null;
-  useSessionStore.setState({ subscription });
-  return subscription;
+export async function redeemAccessCode(code) {
+  const account = useSessionStore.getState().account;
+  if (!account) throw new Error("Sign in to redeem your access code.");
+  const result = await workspaceService.redeemAccessCode(code);
+  if (useSessionStore.getState().account?.email !== account.email || result.email !== account.email) {
+    throw new Error("Your account changed. Please sign in and try again.");
+  }
+  ++subscriptionRevision;
+  return storeSubscription(result);
 }
 
 // Started before the first render (index.js) so the header usually knows the answer by then,
@@ -51,6 +85,10 @@ export function syncSessionStore() {
     // Token refreshes and tab focus report the same account again; only a new one is checked.
     const sameAccount =
       Boolean(account?.email) && account.email === useSessionStore.getState().account?.email;
+    if (!sameAccount) {
+      ++subscriptionRevision;
+      clearTimeout(expiryTimer);
+    }
     useSessionStore.setState({
       isLoading: false,
       account,
@@ -94,8 +132,9 @@ export function useSubscription() {
   const subscription = useSessionStore((state) => state.subscription);
 
   if (isLoading || (account && !subscription)) return { status: "loading" };
-  if (account && subscription.subscribed) {
-    return { status: "subscribed", expiresAt: subscription.expiresAt };
+  if (account && subscription.subscribed &&
+    (!subscription.expiresAt || Date.parse(subscription.expiresAt) > Date.now())) {
+    return { status: "subscribed", expiresAt: subscription.expiresAt, accessCodeExpiresAt: subscription.accessCodeExpiresAt };
   }
   return { status: "none" };
 }

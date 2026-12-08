@@ -10,6 +10,7 @@ import { useWorkspaceStore } from "stores/useWorkspaceStore";
 import {
   ACTION_TO_WORKSPACE_TYPE,
   CHECKOUT_PATH,
+  REDEEM_ACTION,
   SUBSCRIBE_ACTION,
   takePendingWorkspaceAction,
 } from "./brokeragesAndAccounts/workspace/workspaceActions";
@@ -51,8 +52,11 @@ export default function AuthCallback() {
 
         // Checkout needs only the account. A new user chooses a workspace type when they
         // first add holdings, not on the way to paying.
-        if (pendingAction === SUBSCRIBE_ACTION) {
-          navigate(CHECKOUT_PATH, { replace: true });
+        if (pendingAction === SUBSCRIBE_ACTION || pendingAction === REDEEM_ACTION) {
+          navigate(CHECKOUT_PATH, { replace: true, state: {
+            resumeRedemption: pendingAction === REDEEM_ACTION,
+            showCheckout: pendingAction === SUBSCRIBE_ACTION,
+          } });
           return;
         }
 

@@ -1,10 +1,10 @@
 import workspaceService from "../services/workspaceService";
-import { signOut, syncSessionStore, useSessionStore } from "./useSessionStore";
+import { redeemAccessCode, signOut, syncSessionStore, useSessionStore } from "./useSessionStore";
 import { useWorkspaceStore } from "./useWorkspaceStore";
 
 jest.mock("../services/workspaceService", () => ({
   __esModule: true,
-  default: { onAuthStateChange: jest.fn(), signOut: jest.fn(), getSubscription: jest.fn() },
+  default: { onAuthStateChange: jest.fn(), signOut: jest.fn(), getSubscription: jest.fn(), redeemAccessCode: jest.fn() },
 }));
 
 const session = {
@@ -103,4 +103,30 @@ test("signing out ends this browser's Supabase session even when the server cann
 
   expect(workspaceService.signOut).toHaveBeenCalledTimes(1);
   console.error.mockRestore();
+});
+
+test.each([false, true])("open sessions expire a code at Toronto midnight (later paid access: %s)", async (paid) => {
+  emit("SIGNED_OUT", null);
+  jest.useFakeTimers();
+  try {
+    const deadline = "2028-01-01T05:00:00.000Z";
+    const paidEnd = "2028-02-01T05:00:00.000Z";
+    jest.setSystemTime(Date.parse(deadline) - 1000);
+    useSessionStore.setState({ account, subscription: null });
+    workspaceService.redeemAccessCode.mockResolvedValue({
+      email: account.email, subscribed: true, expiresAt: paid ? paidEnd : deadline, accessCodeExpiresAt: deadline,
+    });
+    await redeemAccessCode("sample");
+    workspaceService.getSubscription.mockResolvedValue({ subscribed: paid, expiresAt: paid ? paidEnd : null });
+    jest.advanceTimersByTime(999);
+    expect(useSessionStore.getState().subscription.accessCodeExpiresAt).toBe(deadline);
+    jest.advanceTimersByTime(1);
+    expect(useSessionStore.getState().subscription.subscribed).toBe(paid);
+    expect(useSessionStore.getState().subscription.accessCodeExpiresAt).toBeUndefined();
+    await Promise.resolve();
+    expect(useSessionStore.getState().subscription.subscribed).toBe(paid);
+  } finally {
+    emit("SIGNED_OUT", null);
+    jest.useRealTimers();
+  }
 });
