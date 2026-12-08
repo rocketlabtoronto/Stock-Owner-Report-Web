@@ -5,9 +5,11 @@ import { balanceSheet, incomeStatement } from "./reports";
 import useFinancialStatement from "./useFinancialStatement";
 
 let mockAccounts;
+let mockSession;
 jest.mock("stores/store", () => ({
   useAppStore: (selector) => selector({ accounts: mockAccounts }),
 }));
+jest.mock("stores/useSessionStore", () => ({ useAccount: () => mockSession }));
 jest.mock("services/supabaseService", () => ({ getFinancials: jest.fn() }));
 
 const account = (id, symbol) => ({
@@ -17,8 +19,54 @@ const account = (id, symbol) => ({
 
 beforeEach(() => {
   mockAccounts = [account("First - 1", "FIRST"), account("Second - 2", "SECOND")];
+  mockSession = { status: "signedIn" };
   supabaseService.getFinancials.mockReset();
   useReportAccountStore.setState({ selectedAccountId: null });
+});
+
+test("while the session is checked the report is loading and reads nothing from the cache", async () => {
+  supabaseService.getFinancials.mockResolvedValue([]);
+  mockSession = { status: "loading" };
+  const { result, rerender } = renderHook(() => useFinancialStatement(balanceSheet));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(result.current.loading).toBe(true);
+  expect(result.current.allAccountsWithLogos).toEqual([]);
+  expect(supabaseService.getFinancials).not.toHaveBeenCalled();
+
+  mockSession = { status: "signedIn" };
+  rerender();
+  await waitFor(() => expect(result.current.aggregatedData.rows[0]?.Company).toBe("FIRST"));
+});
+
+test("signing out empties the report and drops its load in flight; signing in shows the cache again", async () => {
+  let resolveFirst;
+  supabaseService.getFinancials.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveFirst = resolve;
+      })
+  );
+  const { result, rerender } = renderHook(() => useFinancialStatement(balanceSheet));
+  await waitFor(() => expect(supabaseService.getFinancials).toHaveBeenCalledTimes(1));
+
+  mockSession = { status: "signedOut" };
+  rerender();
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  await act(async () => {
+    resolveFirst([]);
+  });
+  expect(result.current.aggregatedData.rows).toEqual([]);
+  expect(result.current.allAccountsWithLogos).toEqual([]);
+  expect(result.current.selectedAccount).toBeUndefined();
+
+  supabaseService.getFinancials.mockResolvedValue([]);
+  mockSession = { status: "signedIn" };
+  rerender();
+  await waitFor(() => expect(result.current.aggregatedData.rows[0]?.Company).toBe("FIRST"));
+  expect(result.current.allAccountsWithLogos.map(({ id }) => id)).toEqual([
+    "First - 1",
+    "Second - 2",
+  ]);
 });
 
 test("the selected account tab applies to both the balance sheet and the income statement", async () => {

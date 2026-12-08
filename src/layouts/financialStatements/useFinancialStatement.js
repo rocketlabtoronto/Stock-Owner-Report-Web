@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useAppStore } from "stores/store";
+import useCachedPortfolio from "stores/useCachedPortfolio";
 import { useReportAccountStore } from "stores/useReportAccountStore";
 import supabaseService from "services/supabaseService";
 import atlantisService from "services/atlantisService";
@@ -10,8 +10,6 @@ import {
   getFinancialAccounts,
   loadFinancialRows,
 } from "./financialStatementModel";
-
-const emptyAccounts = [];
 
 // TSX issuers come from Atlantis on demand; U.S. listings keep reading dashboard.financials.
 const getCompanyFinancials = (filter) =>
@@ -35,7 +33,8 @@ function buildHoldingMeta(allAccounts, holding) {
 }
 
 export default function useFinancialStatement(report) {
-  const accounts = useAppStore((state) => state.accounts) || emptyAccounts;
+  // Signed out, the report is empty; signing out changes `accounts`, so a load in flight is dropped.
+  const { status, accounts } = useCachedPortfolio();
   const selectedAccountId = useReportAccountStore((state) => state.selectedAccountId);
   const setSelectedAccountId = useReportAccountStore((state) => state.selectAccount);
   const [result, setResult] = useState({ loading: true, rows: [] });
@@ -76,7 +75,7 @@ export default function useFinancialStatement(report) {
   }, [allAccountsWithLogos, activeAccountId, report, reloadCount]);
 
   return {
-    loading: result.loading,
+    loading: status === "loading" || result.loading,
     aggregatedData: { columns: report.columns, rows: result.rows },
     allAccountsWithLogos,
     selectedAccount,

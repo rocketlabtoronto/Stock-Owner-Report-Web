@@ -26,7 +26,7 @@ const CHECKBOXES = [
   {
     key: "localStorage",
     label: "Local device storage",
-    body: 'I understand that The Stock Owner\'s Report caches account and portfolio details in my browser (localStorage). "Unlink Brokerage" removes that brokerage\'s cached accounts and holdings. Signing out does not clear this data. Saved workspace data may load again when I refresh or sign in.',
+    body: 'I understand that The Stock Owner\'s Report caches account and portfolio details in my browser (localStorage). "Unlink Brokerage" removes that brokerage\'s cached accounts and holdings. Signing out hides this data from the dashboard but does not clear it from my browser. Saved workspace data may load again when I refresh or sign in.',
   },
   {
     key: "credentials",

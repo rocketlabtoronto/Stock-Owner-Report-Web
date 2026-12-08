@@ -20,7 +20,7 @@ import PropTypes from "prop-types";
 const SECTIONS = [
   {
     title: "Local device storage",
-    body: "The dashboard caches account and portfolio data in your browser's localStorage and can reload accounts saved in your workspace. Signing out ends your session but keeps the cached portfolio data.",
+    body: "The dashboard caches account and portfolio data in your browser's localStorage and can reload accounts saved in your workspace. Signing out ends your session and hides the cached portfolio data from the dashboard, but keeps it in this browser; it appears again when you sign in.",
   },
   {
     title: "How to remove local data",

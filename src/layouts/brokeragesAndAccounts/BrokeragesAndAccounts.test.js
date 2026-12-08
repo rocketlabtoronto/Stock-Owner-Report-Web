@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { useAppStore } from "stores/store";
 import { useAuthStore } from "stores/useAuthStore";
 import { useReportAccountStore } from "stores/useReportAccountStore";
+import { useSessionStore } from "stores/useSessionStore";
 import { useWorkspaceStore } from "stores/useWorkspaceStore";
 import workspaceService, {
   applyWorkspaceAccountsToStore,
@@ -11,9 +12,6 @@ import workspaceService, {
 } from "services/workspaceService";
 import BrokeragesAndAccounts from "./index";
 
-jest.mock("stores/useSessionStore", () => ({
-  useAccount: () => ({ status: "signedOut" }),
-}));
 jest.mock("./useAccountBalances", () => () => ({ balances: {}, loading: false }));
 jest.mock("ui/LayoutContainers/DashboardLayout", () => ({ children }) => <div>{children}</div>);
 jest.mock("ui/Navbars/DashboardNavbar", () => () => null);
@@ -26,6 +24,7 @@ jest.mock("./workspace/SignInModal", () => () => null);
 jest.mock("./workspace/UploadPortfolioDialog", () => () => null);
 
 const connectedAt = "2026-12-01T12:00:00.000Z";
+const signedIn = { isLoading: false, account: { email: "owner@example.com" } };
 const account = (name, source = "brokerage_connection") => ({
   Account: name,
   bank: "questrade",
@@ -40,6 +39,7 @@ const renderAccounts = () =>
 
 beforeEach(() => {
   localStorage.clear();
+  useSessionStore.setState(signedIn);
   useAppStore.setState({ accounts: [], snapTradeLastConnectedAt: connectedAt });
   useAuthStore.getState().setSnapTradeContext("test-snaptrade-user", "test-snaptrade-secret");
   useReportAccountStore.setState({ selectedAccountId: null });
@@ -50,6 +50,45 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.restoreAllMocks();
+});
+
+test("signed out, the page looks empty while the cached accounts and SnapTrade credentials are kept", () => {
+  const cached = account("Questrade - TFSA");
+  useAppStore.getState().replaceAccounts([cached]);
+  const storedAccounts = localStorage.getItem("app-storage");
+  const storedCredentials = localStorage.getItem("auth-storage");
+  renderAccounts();
+  expect(screen.getByText("Questrade")).toBeTruthy();
+
+  act(() => useSessionStore.setState({ account: null }));
+
+  expect(screen.getByText("Connect Your Investment Accounts")).toBeTruthy();
+  expect(screen.queryByText("Questrade")).toBeNull();
+  expect(screen.queryByText(/SnapTrade Sync/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Unlink Brokerage" })).toBeNull();
+  expect(useAppStore.getState().accounts).toEqual([cached]);
+  expect(useAppStore.getState().snapTradeLastConnectedAt).toBe(connectedAt);
+  expect(localStorage.getItem("app-storage")).toBe(storedAccounts);
+  expect(localStorage.getItem("auth-storage")).toBe(storedCredentials);
+
+  act(() => useSessionStore.setState(signedIn));
+  expect(screen.getByText("Questrade")).toBeTruthy();
+  expect(screen.getByText(/SnapTrade Sync/)).toBeTruthy();
+});
+
+test("a page load shows neither the cache nor the empty page until the session is known", () => {
+  useAppStore.getState().replaceAccounts([account("Questrade - TFSA")]);
+  useSessionStore.setState({ isLoading: true, account: null });
+  renderAccounts();
+
+  expect(screen.getByRole("status").textContent).toBe("Loading accounts…");
+  expect(screen.queryByText("Questrade")).toBeNull();
+  expect(screen.queryByText("Connect Your Investment Accounts")).toBeNull();
+
+  act(() => useSessionStore.setState({ isLoading: false }));
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByText("Connect Your Investment Accounts")).toBeTruthy();
+  expect(screen.queryByText("Questrade")).toBeNull();
 });
 
 test("Unlink Brokerage deletes its cached accounts and holdings without removing other brokerages", () => {

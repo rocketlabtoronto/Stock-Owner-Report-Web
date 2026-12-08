@@ -1,8 +1,7 @@
 import SecurityDataPanel from "./SecurityDataPanel";
 import React, { useState, useMemo, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { useAppStore } from "stores/store";
-import { useAccount } from "stores/useSessionStore";
+import useCachedPortfolio from "stores/useCachedPortfolio";
 import { useWorkspaceStore } from "stores/useWorkspaceStore";
 import { groupBrokerageAccounts } from "./accountModel";
 import useAccountBalances from "./useAccountBalances";
@@ -11,6 +10,7 @@ import AccordionSummary from "@mui/material/AccordionSummary";
 import AccordionDetails from "@mui/material/AccordionDetails";
 import Checkbox from "@mui/material/Checkbox";
 import Chip from "@mui/material/Chip";
+import CircularProgress from "@mui/material/CircularProgress";
 import List from "@mui/material/List";
 import ListItem from "@mui/material/ListItem";
 import ListItemText from "@mui/material/ListItemText";
@@ -42,10 +42,10 @@ import workspaceService, {
 const CONSENT_STORAGE_KEY = "brokerage_consent";
 
 export default function BrokeragesAndAccounts() {
-  const accounts = useAppStore((state) => state.accounts);
-  const snapTradeLastConnectedAt = useAppStore((state) => state.snapTradeLastConnectedAt);
+  // Signed out, the page looks as if no account had been added; the cache itself is kept.
+  const { status: sessionStatus, accounts, snapTradeLastConnectedAt } = useCachedPortfolio();
   const workspace = useWorkspaceStore((state) => state.workspace);
-  const isSignedIn = useAccount().status === "signedIn";
+  const isSignedIn = sessionStatus === "signedIn";
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -171,7 +171,22 @@ export default function BrokeragesAndAccounts() {
       <DashboardNavbar />
       <CustomBox py={1}>
         {/* Main Content */}
-        {brokerages.length === 0 ? (
+        {sessionStatus === "loading" ? (
+          <Box
+            role="status"
+            sx={{
+              minHeight: 240,
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 1.5,
+            }}
+          >
+            <CircularProgress size={26} thickness={4} sx={{ color: "#0d1b2a" }} />
+            <Typography sx={{ fontSize: 13, color: "#6b7280" }}>Loading accounts…</Typography>
+          </Box>
+        ) : brokerages.length === 0 ? (
           // ── Goldman-tier empty state ──
           <Box>
             {/* ── Primary panel ── */}
