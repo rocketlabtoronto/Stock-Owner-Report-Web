@@ -31,6 +31,7 @@ import ConsentModal from "./ConsentModal";
 import SecurityDetailsModal from "./SecurityDetailsModal";
 import { bankLogoMap } from "utils/brokerageLogos";
 import { SUPPORTED_MARKETS } from "utils/portfolioSchema";
+import { isBrokerageConnectionEnabled } from "utils/appAvailability";
 import SignInModal from "./workspace/SignInModal";
 import UploadPortfolioDialog from "./workspace/UploadPortfolioDialog";
 import { ACTION_TO_WORKSPACE_TYPE, setPendingWorkspaceAction } from "./workspace/workspaceActions";
@@ -48,6 +49,7 @@ export default function BrokeragesAndAccounts() {
   const isSignedIn = sessionStatus === "signedIn";
   const location = useLocation();
   const navigate = useNavigate();
+  const brokerageConnectionEnabled = isBrokerageConnectionEnabled();
 
   const [open, setOpen] = useState(false);
   const [consentOpen, setConsentOpen] = useState(false);
@@ -66,6 +68,7 @@ export default function BrokeragesAndAccounts() {
   // starting their own workflow (Upload Portfolio modal, or the existing
   // SnapTrade/manual-CSV Connect a Brokerage flow).
   const openForAction = (action) => {
+    if (action === "brokerage" && !brokerageConnectionEnabled) return;
     setWorkspaceMessage("");
     const requiredType = ACTION_TO_WORKSPACE_TYPE[action];
     if (workspace) {
@@ -393,6 +396,7 @@ export default function BrokeragesAndAccounts() {
               >
                 <Button
                   variant="contained"
+                  disabled={!brokerageConnectionEnabled}
                   onClick={() => openForAction("brokerage")}
                   sx={{
                     backgroundColor: "#0d1b2a",
@@ -440,7 +444,9 @@ export default function BrokeragesAndAccounts() {
                 <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                   <Box sx={{ width: "1px", height: 22, backgroundColor: "#d6d9de" }} />
                   <Typography sx={{ fontSize: 12, color: "#9ca3af", lineHeight: 1.5 }}>
-                    Authorization terms will be presented before connecting.
+                    {brokerageConnectionEnabled
+                      ? "Authorization terms will be presented before connecting."
+                      : "Brokerage connections are temporarily unavailable."}
                   </Typography>
                 </Box>
               </Box>

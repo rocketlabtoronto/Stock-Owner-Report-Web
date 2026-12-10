@@ -1,6 +1,6 @@
 # Administrator panel
 
-A small, separate surface at `/admin` for listing registered users and deleting an account together with its data. It is part of this app but has its own layout (no user navigation, no footer, no user-session bootstrap) and its own server-side authorization.
+A separate surface at `/admin` for managing app availability, listing registered users, and deleting an account together with its data. It has its own layout (no user navigation, no footer, no user-session bootstrap) and server-side authorization.
 
 | Environment | URL | Supabase project |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ A small, separate surface at `/admin` for listing registered users and deleting 
 All admin behavior lives in the `admin-users` Edge Function (`supabase/functions/admin-users/index.ts`, helpers in `supabase/functions/_shared/admin-auth.ts`). The browser never has a service-role key and never reads or writes user tables itself (`public.users` and the other private tables have RLS enabled with no policies).
 
 1. `POST { action: "login", username, password }` checks the credentials on the server, in constant time, and returns a signed token valid for 30 minutes. Failures return a generic `401`; repeated failures return `429` (a per-instance, best-effort throttle).
-2. `list` and `delete` require that token in the `x-admin-token` header. The function verifies the HMAC signature and expiry before it touches the database. A missing, expired, tampered or rotated token returns `401`.
+2. `list`, `delete`, `get-availability`, and `set-availability` require that token in the `x-admin-token` header. The function verifies the HMAC signature and expiry before it touches the database. A missing, expired, tampered or rotated token returns `401`.
 3. The page keeps the token in memory only. A refresh or a closed tab signs the administrator out.
 
 If the three secrets below are not all set, the function answers `503` and nothing can be done through it.
@@ -35,6 +35,15 @@ npx supabase functions deploy admin-users --project-ref <ref> --use-api
 ```
 
 Rotating `ADMIN_PASSWORD` or `ADMIN_SESSION_SECRET` immediately invalidates every issued token.
+
+## App availability
+
+Under **App availability**, check or uncheck **Enable Enter the App** and **Enable Connect a Brokerage**, then select **Save availability**. The settings are independent and apply only to this environment, on the next page load. No Vercel redeploy is needed.
+
+- Turning off **Enter the App** replaces the landing-page navigation with the maintenance dialog. Direct dashboard URLs still work.
+- Turning off **Connect a Brokerage** disables the dashboard button and removes the brokerage option from new workspace setup. Existing accounts and reports are not changed, and portfolio uploads remain available to upload workspaces.
+
+Apply the `create_app_availability` migration before deploying the updated function and frontend. It seeds both controls as enabled without overwriting existing values. Vercel's `/landing-settings.js` response serves only these two public flags; writes go through the authenticated `admin-users` function. The old `LANDING_IS_OFFLINE` environment variable is no longer used. Local static development enables both controls.
 
 ## What the panel shows
 
@@ -64,4 +73,4 @@ A later Stripe webhook for a still-active subscription can recreate a profile ro
 
 ## Prod notes
 
-Prod's Vercel Git link is disconnected, so the panel reaches Prod only through a manual deploy (see the README). Dev's schema is the reference and `admin-users` is additive: it needs no migration. It tolerates Prod lacking `users.stripe_customer_id` (it then infers payment from `subscription_interval`) and a missing `password_reset_tokens` table.
+Prod's Vercel Git link is disconnected, so the panel reaches Prod only through a manual deploy (see the README). Dev's schema is the reference. The user management actions tolerate Prod lacking `users.stripe_customer_id` (then inferring payment from `subscription_interval`) and a missing `password_reset_tokens` table.

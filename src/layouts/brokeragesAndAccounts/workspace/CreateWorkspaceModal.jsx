@@ -28,7 +28,7 @@ const WORKSPACE_TYPE_OPTIONS = [
 // Shown once, for a brand-new sign-in with no existing workspace. The user
 // can change the pre-selected type (based on which button they clicked)
 // before confirming; each email owns exactly one workspace going forward.
-export default function CreateWorkspaceModal({ open, email, provider, defaultType, onCreate }) {
+export default function CreateWorkspaceModal({ open, email, provider, defaultType, brokerageConnectionEnabled, onCreate }) {
   const [workspaceType, setWorkspaceType] = useState(defaultType);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
@@ -67,7 +67,9 @@ export default function CreateWorkspaceModal({ open, email, provider, defaultTyp
           value={workspaceType}
           onChange={(event) => setWorkspaceType(event.target.value)}
         >
-          {WORKSPACE_TYPE_OPTIONS.map((option) => (
+          {WORKSPACE_TYPE_OPTIONS.filter((option) =>
+            brokerageConnectionEnabled || option.value !== "connect_brokerage"
+          ).map((option) => (
             <Box
               key={option.value}
               sx={{
@@ -127,5 +129,6 @@ CreateWorkspaceModal.propTypes = {
   email: PropTypes.string.isRequired,
   provider: PropTypes.string,
   defaultType: PropTypes.oneOf(["upload_portfolio", "connect_brokerage"]).isRequired,
+  brokerageConnectionEnabled: PropTypes.bool.isRequired,
   onCreate: PropTypes.func.isRequired,
 };

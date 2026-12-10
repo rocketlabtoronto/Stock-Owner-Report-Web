@@ -15,6 +15,7 @@ import TableRow from "@mui/material/TableRow";
 import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import adminService from "services/adminService";
+import AvailabilitySettings from "./AvailabilitySettings";
 import DeleteUserDialog from "./DeleteUserDialog";
 import { inputSx } from "./Field";
 import { EMPTY, describeSubscription, describeWorkspace, formatDate, pluralize } from "./format";
@@ -153,6 +154,8 @@ export default function UsersPanel({ token, onExpired, onSignOut }) {
           Sign out
         </Button>
       </Box>
+
+      <AvailabilitySettings token={token} onExpired={onExpired} />
 
       {notice && (
         <Alert severity={notice.severity} onClose={() => setNotice(null)} sx={{ mb: 2 }}>

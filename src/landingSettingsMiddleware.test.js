@@ -15,23 +15,45 @@ global.Response = class {
 const middleware = require("../middleware").default;
 const { next } = require("@vercel/functions");
 const request = (path) => ({ url: `https://example.com${path}`, headers: new Map() });
+const originalFetch = global.fetch;
+
+beforeEach(() => {
+  process.env.REACT_APP_SUPABASE_URL = "https://example.supabase.co";
+  process.env.REACT_APP_SUPABASE_ANON_KEY = "placeholder";
+  global.fetch = jest.fn();
+});
 
 afterEach(() => {
   delete process.env.BASIC_AUTH_ENABLED;
   delete process.env.BASIC_AUTH_USER;
   delete process.env.BASIC_AUTH_PASSWORD;
-  delete process.env.LANDING_IS_OFFLINE;
+  global.fetch = originalFetch;
+  jest.restoreAllMocks();
 });
 
 test.each([
-  ["true", "window.isOffline = true;"],
-  ["false", "window.isOffline = false;"],
-  [undefined, "window.isOffline = false;"],
-])("serves landing settings for %s", async (setting, expected) => {
-  if (setting !== undefined) process.env.LANDING_IS_OFFLINE = setting;
-  const response = middleware(request("/landing-settings.js"));
-  expect(await response.text()).toBe(expected);
+  [true, false],
+  [false, true],
+])("serves both availability flags (entry %s, brokerage %s)", async (enterAppEnabled, brokerageEnabled) => {
+  global.fetch.mockResolvedValue({
+    ok: true,
+    json: async () => [{ enter_app_enabled: enterAppEnabled, brokerage_connection_enabled: brokerageEnabled }],
+  });
+  const response = await middleware(request("/landing-settings.js"));
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe(
+    `window.isOffline = ${!enterAppEnabled};\nwindow.brokerageConnectionEnabled = ${brokerageEnabled};`
+  );
   expect(response.headers.get("cache-control")).toBe("no-store");
+});
+
+test("does not publish enabled settings if configuration cannot be loaded", async () => {
+  const log = jest.spyOn(console, "error").mockImplementation(() => {});
+  global.fetch.mockResolvedValue({ ok: true, json: async () => [] });
+  const response = await middleware(request("/landing-settings.js"));
+  expect(response.status).toBe(503);
+  expect(await response.text()).not.toContain("window.");
+  expect(log).toHaveBeenCalled();
 });
 
 test("settings do not bypass Dev basic authentication", () => {
@@ -39,6 +61,7 @@ test("settings do not bypass Dev basic authentication", () => {
   process.env.BASIC_AUTH_USER = "user";
   process.env.BASIC_AUTH_PASSWORD = "password";
   expect(middleware(request("/landing-settings.js")).status).toBe(401);
+  expect(global.fetch).not.toHaveBeenCalled();
 });
 
 test("other routes continue through middleware", () => {

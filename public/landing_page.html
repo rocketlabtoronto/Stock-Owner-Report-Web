@@ -439,7 +439,7 @@
       var enterApp = document.getElementById("enterApp");
       var maintenanceDialog = document.getElementById("maintenanceDialog");
       enterApp.addEventListener("click", function (event) {
-        if (window.isOffline === true) {
+        if (window.isOffline !== false) {
           event.preventDefault();
           maintenanceDialog.showModal();
         }

@@ -901,8 +901,10 @@ function fakeAdminClient(options = {}) {
   const builder = (table) => {
     let rows = [...(tables[table] ?? [])];
     let mode = "select";
+    let update = null;
     let slice = null;
     const run = () => {
+      if (update) rows.forEach((row) => Object.assign(row, update));
       if (mode === "delete") {
         if (options.missingTable === table) return { error: { code: "42P01", message: `relation "${table}" does not exist` } };
         if (options.failDelete === table) return { error: { message: `boom ${table}` } };
@@ -931,6 +933,16 @@ function fakeAdminClient(options = {}) {
       delete: () => {
         mode = "delete";
         return self;
+      },
+      update: (values) => {
+        update = values;
+        return self;
+      },
+      single: async () => {
+        const result = run();
+        return result.data?.length === 1
+          ? { data: result.data[0], error: null }
+          : { data: null, error: { message: "Expected one row" } };
       },
       maybeSingle: async () => ({ data: run().data?.[0] ?? null, error: null }),
       then: (resolve, reject) => Promise.resolve(run()).then(resolve, reject),
@@ -1081,7 +1093,7 @@ test("admin-users answers CORS preflight only for allowed origins and accepts th
   assert.equal((await preflight("https://attacker.test")).headers.get("access-control-allow-origin"), null);
 });
 
-test("admin-users rejects every list and delete without a valid, unexpired admin session", async (t) => {
+test("admin-users rejects protected actions without a valid, unexpired admin session", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-06-01T12:00:00Z") });
   const createClient = () => {
     throw new Error("the database must not be reached without an admin session");
@@ -1104,7 +1116,7 @@ test("admin-users rejects every list and delete without a valid, unexpired admin
     // An anon/user Supabase JWT is not an admin session.
     "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig",
   ];
-  for (const action of ["list", "delete", "something-else", undefined]) {
+  for (const action of ["list", "delete", "get-availability", "set-availability", "something-else", undefined]) {
     for (const candidate of unauthorized) {
       const response = await handler(adminRequest({ action, userId: ID_OWNER, confirmEmail: "x" }, { token: candidate }));
       assert.equal(response.status, 401);
@@ -1114,6 +1126,22 @@ test("admin-users rejects every list and delete without a valid, unexpired admin
 
   t.mock.timers.setTime(Date.now() + 31 * 60 * 1000);
   assert.equal((await handler(adminRequest({ action: "list" }, { token }))).status, 401);
+});
+
+test("admin-users reads and saves persisted availability using strict booleans", async () => {
+  const client = fakeAdminClient({
+    tables: { app_availability: [{ id: true, enter_app_enabled: false, brokerage_connection_enabled: true }] },
+  });
+  const handler = loadEndpoint("admin-users", { env: ADMIN_ENV, createClient: () => client });
+  const token = await adminLogin(handler);
+  const request = (action, settings) => handler(adminRequest({ action, ...settings }, { token }));
+  assert.deepEqual(await (await request("get-availability")).json(), {
+    enterAppEnabled: false, brokerageConnectionEnabled: true,
+  });
+  const update = { enterAppEnabled: true, brokerageConnectionEnabled: false };
+  assert.equal((await request("set-availability", { ...update, brokerageConnectionEnabled: "false" })).status, 400);
+  assert.deepEqual(await (await request("set-availability", update)).json(), update);
+  assert.deepEqual(await (await request("get-availability")).json(), update);
 });
 
 test("admin-users lists and searches users with workspace and subscription details, without secrets", async () => {

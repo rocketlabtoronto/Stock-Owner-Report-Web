@@ -16,6 +16,7 @@ import { computeSubscriptionExpiry } from "../_shared/subscription.ts";
 // server (signed admin token); the browser never holds a service-role key or touches the tables.
 
 const ADMIN_TOKEN_HEADER = "x-admin-token";
+const AVAILABILITY_COLUMNS = "enter_app_enabled, brokerage_connection_enabled";
 const MAX_BODY_BYTES = 4096;
 const AUTH_PAGE_SIZE = 200;
 const AUTH_MAX_PAGES = 25;
@@ -263,7 +264,9 @@ serve(async (req: Request) => {
     logger.warn("A2", "Reject admin request without a valid session token", { action: String(action ?? "") });
     return json(401, { error: "Admin session expired or invalid. Sign in again." });
   }
-  if (action !== "list" && action !== "delete") return json(400, { error: "Unknown action" });
+  if (action !== "list" && action !== "delete" && action !== "get-availability" && action !== "set-availability") {
+    return json(400, { error: "Unknown action" });
+  }
 
   const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
   const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -275,6 +278,29 @@ serve(async (req: Request) => {
     return json(500, { error: "Missing server configuration" });
   }
   const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } });
+  if (action === "get-availability" || action === "set-availability") {
+    const { enterAppEnabled, brokerageConnectionEnabled } = body;
+    if (action === "set-availability" &&
+      (typeof enterAppEnabled !== "boolean" || typeof brokerageConnectionEnabled !== "boolean")) {
+      return json(400, { error: "Both availability settings must be Boolean values." });
+    }
+    const table = supabase.from("app_availability");
+    const { data, error } = action === "set-availability"
+      ? await table.update({
+        enter_app_enabled: enterAppEnabled,
+        brokerage_connection_enabled: brokerageConnectionEnabled,
+      }).eq("id", true).select(AVAILABILITY_COLUMNS).single()
+      : await table.select(AVAILABILITY_COLUMNS).single();
+    if (error || !data) {
+      logger.error("A5", "Could not access app availability", { action, message: error?.message });
+      return json(500, { error: "Could not load or save availability settings. Please try again." });
+    }
+    if (action === "set-availability") logger.info("A5", "Updated app availability", data);
+    return json(200, {
+      enterAppEnabled: data.enter_app_enabled,
+      brokerageConnectionEnabled: data.brokerage_connection_enabled,
+    });
+  }
   const protectedEmails = new Set(
     (Deno.env.get("ADMIN_PROTECTED_EMAILS") ?? "").split(",").map(normalizeEmail).filter(Boolean)
   );

@@ -31,6 +31,34 @@ function readCredentials(request) {
   }
 }
 
+async function serveLandingSettings() {
+  const url = process.env.REACT_APP_SUPABASE_URL;
+  const key = process.env.REACT_APP_SUPABASE_ANON_KEY;
+  const headers = { "Cache-Control": "no-store" };
+  try {
+    if (!url || !key) throw new Error("Missing public Supabase configuration");
+    const response = await fetch(
+      `${url}/rest/v1/app_availability?select=enter_app_enabled,brokerage_connection_enabled`,
+      { headers: { apikey: key }, signal: AbortSignal.timeout(3000) }
+    );
+    if (!response.ok) throw new Error(`Availability lookup failed (${response.status})`);
+    const [settings] = await response.json();
+    if (
+      typeof settings?.enter_app_enabled !== "boolean" ||
+      typeof settings?.brokerage_connection_enabled !== "boolean"
+    ) throw new Error("Invalid availability settings");
+
+    return new Response(
+      `window.isOffline = ${!settings.enter_app_enabled};\n` +
+        `window.brokerageConnectionEnabled = ${settings.brokerage_connection_enabled};`,
+      { headers: { ...headers, "Content-Type": "application/javascript; charset=utf-8" } }
+    );
+  } catch (error) {
+    console.error("Could not load app availability:", error);
+    return new Response("App availability is temporarily unavailable.", { status: 503, headers });
+  }
+}
+
 export default function middleware(request) {
   if (process.env.BASIC_AUTH_ENABLED === "true") {
     const expectedUser = process.env.BASIC_AUTH_USER;
@@ -53,15 +81,7 @@ export default function middleware(request) {
     }
   }
 
-  if (new URL(request.url).pathname === "/landing-settings.js") {
-    const isOffline = process.env.LANDING_IS_OFFLINE === "true";
-    return new Response(`window.isOffline = ${isOffline};`, {
-      headers: {
-        "Content-Type": "application/javascript; charset=utf-8",
-        "Cache-Control": "no-store",
-      },
-    });
-  }
+  if (new URL(request.url).pathname === "/landing-settings.js") return serveLandingSettings();
 
   return next();
 }

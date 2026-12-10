@@ -30,8 +30,8 @@ test("the online landing page keeps the app link working", () => {
   window.close();
 });
 
-test("offline mode opens the maintenance dialog and restores focus on close", () => {
-  const { window, dialog, link } = setup(true);
+test.each([true, undefined])("offline or unavailable settings (%s) open the maintenance dialog and restore focus", (setting) => {
+  const { window, dialog, link } = setup(setting);
   const click = new window.MouseEvent("click", { bubbles: true, cancelable: true });
   link.dispatchEvent(click);
   expect(click.defaultPrevented).toBe(true);

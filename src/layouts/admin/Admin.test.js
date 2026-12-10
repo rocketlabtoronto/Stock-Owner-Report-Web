@@ -4,7 +4,7 @@ import AdminPage from "./index";
 
 jest.mock("services/adminService", () => ({
   __esModule: true,
-  default: { login: jest.fn(), listUsers: jest.fn(), deleteUser: jest.fn() },
+  default: { login: jest.fn(), listUsers: jest.fn(), deleteUser: jest.fn(), getAvailability: jest.fn(), setAvailability: jest.fn() },
 }));
 
 const apiError = (status, message, body = null) => Object.assign(new Error(message), { status, body });
@@ -53,6 +53,30 @@ beforeEach(() => {
   jest.resetAllMocks();
   adminService.login.mockResolvedValue({ token: "tok" });
   adminService.listUsers.mockResolvedValue(listOf([jane, bob, owner]));
+  adminService.getAvailability.mockResolvedValue({ enterAppEnabled: false, brokerageConnectionEnabled: true });
+});
+
+test("an administrator can save both availability settings and retry a failed save", async () => {
+  const update = { enterAppEnabled: true, brokerageConnectionEnabled: false };
+  adminService.setAvailability.mockRejectedValueOnce(apiError(500, "Could not save availability."))
+    .mockResolvedValueOnce(update);
+  await signIn();
+  expect(adminService.getAvailability).toHaveBeenCalledWith("tok");
+  const section = within(screen.getByRole("region", { name: "App availability" }));
+  const enter = section.getByRole("checkbox", { name: "Enable Enter the App" });
+  const connect = section.getByRole("checkbox", { name: "Enable Connect a Brokerage" });
+  const save = section.getByRole("button", { name: "Save availability" });
+  expect(enter.checked).toBe(false);
+  expect(connect.checked).toBe(true);
+  expect(save.disabled).toBe(true);
+  fireEvent.click(enter);
+  fireEvent.click(connect);
+  fireEvent.click(save);
+  expect((await section.findByRole("alert")).textContent).toBe("Could not save availability.");
+  fireEvent.click(save);
+  expect((await section.findByRole("status")).textContent).toBe("Availability settings saved.");
+  expect(adminService.setAvailability).toHaveBeenLastCalledWith("tok", update);
+  expect(save.disabled).toBe(true);
 });
 
 test("a wrong password shows an error and stays on the sign-in form", async () => {

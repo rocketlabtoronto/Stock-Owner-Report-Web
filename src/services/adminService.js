@@ -42,6 +42,9 @@ const adminService = {
   login: (username, password) => callAdmin({ action: "login", username, password }),
   listUsers: (token, { q = "", limit } = {}) => callAdmin({ action: "list", q, ...(limit ? { limit } : {}) }, token),
   deleteUser: (token, { userId, confirmEmail }) => callAdmin({ action: "delete", userId, confirmEmail }, token),
+  getAvailability: (token) => callAdmin({ action: "get-availability" }, token),
+  setAvailability: (token, { enterAppEnabled, brokerageConnectionEnabled }) =>
+    callAdmin({ action: "set-availability", enterAppEnabled, brokerageConnectionEnabled }, token),
 };
 
 export default adminService;

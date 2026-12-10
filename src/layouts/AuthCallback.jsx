@@ -7,6 +7,7 @@ import Button from "@mui/material/Button";
 import CircularProgress from "@mui/material/CircularProgress";
 import workspaceService, { applyWorkspaceAccountsToStore, getWorkspaceAccountsRevision } from "services/workspaceService";
 import { useWorkspaceStore } from "stores/useWorkspaceStore";
+import { isBrokerageConnectionEnabled } from "utils/appAvailability";
 import {
   ACTION_TO_WORKSPACE_TYPE,
   CHECKOUT_PATH,
@@ -41,7 +42,8 @@ export default function AuthCallback() {
         }
 
         const result = await workspaceService.resolveWorkspace();
-        const pendingAction = takePendingWorkspaceAction();
+        const nextAction = takePendingWorkspaceAction();
+        const pendingAction = nextAction === "brokerage" && !isBrokerageConnectionEnabled() ? null : nextAction;
 
         if (result.workspace) {
           setWorkspace(result.workspace);
@@ -95,6 +97,7 @@ export default function AuthCallback() {
         email={newUser.email}
         provider={newUser.provider}
         defaultType={newUser.defaultType}
+        brokerageConnectionEnabled={isBrokerageConnectionEnabled()}
         onCreate={handleCreateWorkspace}
       />
     );

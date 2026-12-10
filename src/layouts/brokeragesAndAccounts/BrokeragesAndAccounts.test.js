@@ -49,7 +49,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  delete window.brokerageConnectionEnabled;
   jest.restoreAllMocks();
+});
+
+test.each([false, true])("brokerage availability (%s) does not affect the Upload a Portfolio button", (enabled) => {
+  window.brokerageConnectionEnabled = enabled;
+  renderAccounts();
+  expect(screen.getByRole("button", { name: "Connect a Brokerage" }).disabled).toBe(!enabled);
+  expect(screen.getByRole("button", { name: "Upload a Portfolio" }).disabled).toBe(false);
 });
 
 test("signed out, the page looks empty while the cached accounts and SnapTrade credentials are kept", () => {

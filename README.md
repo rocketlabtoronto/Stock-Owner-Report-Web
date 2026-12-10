@@ -54,7 +54,7 @@ Set production browser variables in the host or an ignored `.env.production.loca
 
 Vercel calls the stable deployment within each project "Production": in the **Dev project**, that still means the Dev site and Dev data, not the public Production application.
 
-The landing page's **Enter The App** action shows a maintenance dialog when the Vercel project sets `LANDING_IS_OFFLINE=true`. Set it to `false` for Dev and to `true` for Production during maintenance; redeploy the affected project after changing it. The setting affects the landing-page action only, not direct app URLs, and defaults to `false` outside Vercel.
+Use **Administration → App availability** at `/admin` to enable or disable **Enter the App** and **Connect a Brokerage** for the current environment. Changes apply on the next page load without a redeploy. Turning off **Enter the App** shows the landing-page maintenance dialog but does not block direct app URLs. See the [administrator panel guide](docs/admin-panel.md#app-availability).
 
 For manual Dev deployments, first link your local CLI to Dev (this workspace is already linked), then deploy:
 
