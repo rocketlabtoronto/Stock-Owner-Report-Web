@@ -63,4 +63,4 @@ A later Stripe webhook for a still-active subscription can recreate a profile ro
 
 ## Prod notes
 
-Prod's Vercel Git link is disconnected, so the panel reaches Prod only through a manual deploy (see the README). Prod's schema is the reference and `admin-users` is additive: it needs no migration. It tolerates Prod lacking `users.stripe_customer_id` (it then infers payment from `subscription_interval`) and a missing `password_reset_tokens` table.
+Prod's Vercel Git link is disconnected, so the panel reaches Prod only through a manual deploy (see the README). Dev's schema is the reference and `admin-users` is additive: it needs no migration. It tolerates Prod lacking `users.stripe_customer_id` (it then infers payment from `subscription_interval`) and a missing `password_reset_tokens` table.

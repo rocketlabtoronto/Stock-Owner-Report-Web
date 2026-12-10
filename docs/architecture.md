@@ -78,6 +78,8 @@ There is one account and one way to get it: signing in with Google, Microsoft, o
 3. `stripe-webhook` verifies signatures, processes `invoice.payment_succeeded`, and upserts the subscription in `public.users` by email with the invoice's Stripe customer id. A renewal is matched by that customer id first, so it reaches the same account even if the customer's Stripe email changes.
 4. The Stripe Dashboard's Pricing Table **Confirmation page** setting must redirect back to `<APP_BASE_URL>/billing?session_id={CHECKOUT_SESSION_ID}` for both the Dev and Prod pricing tables. The webhook arrives separately, so with `session_id` present Billing polls `get-subscription` and shows "Activating your subscription…" instead of offering checkout again; once active it shows the subscription.
 
+The deployed Production application may be older than this repository. The current OAuth billing flow requires the corresponding frontend, `stripe-webhook`, and `get-subscription` to be deployed together (as of December 2026 all three run on Production). Verify the deployed versions and Stripe's live confirmation URL and webhook delivery before claiming Production payments work; do not deploy Production without explicit instruction.
+
 [useAuthStore](../src/stores/useAuthStore.js) now holds only this browser's SnapTrade credential pair (`snapTradeUserId`, `snapUserSecret`), persisted in `auth-storage`.
 
 The password endpoints (`authenticate-user`, `send-password-reset-link-email`, `create-and-get-tokenized-url`, `set-password-with-token`), `users.password_hash`, and `password_reset_tokens` belong to the retired email-and-password login. The frontend no longer calls them; they are kept under the rule at the end of this document until they are removed deliberately.

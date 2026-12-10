@@ -106,7 +106,7 @@ npx supabase functions deploy <function-name>
 
 ## Database
 
-The schema is defined only by [supabase/migrations](supabase/migrations/). Prod is the reference; Dev and local are built from the same migrations and must stay identical to Prod. Change the schema by adding a migration, never in the Supabase dashboard, and add a new migration instead of editing one that has been applied. Keep migrations idempotent and free of credentials, connection strings and foreign servers, because each environment keeps its own.
+The schema is defined only by [supabase/migrations](supabase/migrations/). Dev is the reference; Prod and local are built from the same migrations and must stay identical to Dev. Bring Prod in line by applying Dev's migrations and Edge Functions, never by copying Dev data: Prod's user data (accounts, workspaces, holdings, SnapTrade links) must be preserved. Change the schema by adding a migration, never in the Supabase dashboard, and add a new migration instead of editing one that has been applied. Keep migrations idempotent and free of credentials, connection strings and foreign servers, because each environment keeps its own.
 
 ```bash
 npx supabase db reset                        # rebuild the local database (Docker required)
