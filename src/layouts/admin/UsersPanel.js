@@ -16,6 +16,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import adminService from "services/adminService";
 import DeleteUserDialog from "./DeleteUserDialog";
+import { inputSx } from "./Field";
 import { EMPTY, describeSubscription, describeWorkspace, formatDate, pluralize } from "./format";
 
 const SEARCH_DELAY_MS = 350;
@@ -184,7 +185,7 @@ export default function UsersPanel({ token, onExpired, onSignOut }) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           size="small"
-          sx={{ flex: "1 1 320px", maxWidth: 520 }}
+          sx={{ flex: "1 1 320px", maxWidth: 520, ...inputSx }}
           inputProps={{ "aria-label": "Search users" }}
         />
         <Button onClick={() => load(query.trim())} disabled={loading}>
