@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from "react";
+import { Suspense, lazy, useEffect } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { ThemeProvider } from "@mui/material/styles";
 import CssBaseline from "@mui/material/CssBaseline";
@@ -10,7 +10,36 @@ import routes from "routes";
 import { useCustomController } from "context";
 import useWorkspaceBootstrap from "stores/useWorkspaceBootstrap";
 
+const AdminPage = lazy(() => import("layouts/admin"));
+
+// The administrator panel is a separate surface: no user navigation, no footer, and none of the
+// user-session bootstrapping. Its access control is enforced by the admin-users Edge Function.
+function AdminApp() {
+  return (
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <Box sx={{ minHeight: "100vh", background: "#f7f7f5" }}>
+        <Suspense
+          fallback={
+            <Box role="status" p={3}>
+              Loading...
+            </Box>
+          }
+        >
+          <AdminPage />
+        </Suspense>
+      </Box>
+    </ThemeProvider>
+  );
+}
+
 export default function App() {
+  const { pathname } = useLocation();
+  const isAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
+  return isAdmin ? <AdminApp /> : <UserApp />;
+}
+
+function UserApp() {
   const [controller] = useCustomController();
   const { miniSidenav } = controller;
   const { pathname } = useLocation();

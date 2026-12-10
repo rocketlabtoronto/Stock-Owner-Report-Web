@@ -1,0 +1,66 @@
+# Administrator panel
+
+A small, separate surface at `/admin` for listing registered users and deleting an account together with its data. It is part of this app but has its own layout (no user navigation, no footer, no user-session bootstrap) and its own server-side authorization.
+
+| Environment | URL | Supabase project |
+| --- | --- | --- |
+| Dev | `https://stock-owner-report-dev.vercel.app/admin` (behind the Dev site's Basic auth) | `vzytznpmxesxcipiewyk` |
+| Prod | `https://app.stockownerreport.com/admin` | `hlbkbudxumabzwsalzbz` |
+
+## How access is enforced
+
+All admin behavior lives in the `admin-users` Edge Function (`supabase/functions/admin-users/index.ts`, helpers in `supabase/functions/_shared/admin-auth.ts`). The browser never has a service-role key and never reads or writes user tables itself (`public.users` and the other private tables have RLS enabled with no policies).
+
+1. `POST { action: "login", username, password }` checks the credentials on the server, in constant time, and returns a signed token valid for 30 minutes. Failures return a generic `401`; repeated failures return `429` (a per-instance, best-effort throttle).
+2. `list` and `delete` require that token in the `x-admin-token` header. The function verifies the HMAC signature and expiry before it touches the database. A missing, expired, tampered or rotated token returns `401`.
+3. The page keeps the token in memory only. A refresh or a closed tab signs the administrator out.
+
+If the three secrets below are not all set, the function answers `503` and nothing can be done through it.
+
+## Function secrets (per environment)
+
+Set them per Supabase project, never in the repo or in Vercel. `supabase/functions/.env.example` lists the names.
+
+| Secret | Purpose |
+| --- | --- |
+| `ADMIN_USERNAME` | Administrator username |
+| `ADMIN_PASSWORD` | Administrator password |
+| `ADMIN_SESSION_SECRET` | Random string (16+ characters) that signs tokens. Use a different value per environment |
+| `ADMIN_PROTECTED_EMAILS` | Optional, comma-separated. These accounts are listed but can never be deleted from the panel |
+| `ALLOWED_ORIGINS` | Existing secret. It must include the origin that serves `/admin` |
+
+```powershell
+npx supabase secrets set --env-file <file> --project-ref <ref>
+npx supabase functions deploy admin-users --project-ref <ref> --use-api
+```
+
+Rotating `ADMIN_PASSWORD` or `ADMIN_SESSION_SECRET` immediately invalidates every issued token.
+
+## What the panel shows
+
+Per user: email, name, ID, sign-in provider, registration and last sign-in dates, workspace type with account and holding counts, and subscription status (`Paid`, `Free code`, `Expired`, `None`). The search box filters on the server by email, name, user ID, phone and Stripe customer ID. Results are the newest matches first, capped at 200 (maximum 500).
+
+## What deleting does
+
+The confirmation dialog names the user (email, name, ID, workspace and subscription) and requires typing the email. The server independently re-checks that email, so a stale or forged request cannot delete a different account. It removes, in this order:
+
+1. the workspace's `workspace_holdings`
+2. the workspace's `workspace_accounts`
+3. the `workspaces` row
+4. the `public.users` row (profile, subscription and access-code fields)
+5. `password_reset_tokens` for the email
+6. the Supabase Auth user
+
+The data goes first and the sign-in account last. If a step fails, the response names what was already removed, the user stays listed, and the deletion can simply be retried.
+
+Not removed, and stated in the dialog:
+
+- The Stripe customer and subscription. **Deleting a paying user does not cancel or refund their subscription**; cancel it in Stripe. The dialog shows a prominent warning for active paid subscriptions.
+- Brokerage connections held by SnapTrade (`snaptrade_users` has no link to the user's email).
+- Anything cached in the user's own browser.
+
+A later Stripe webhook for a still-active subscription can recreate a profile row.
+
+## Prod notes
+
+Prod's Vercel Git link is disconnected, so the panel reaches Prod only through a manual deploy (see the README). Prod's schema is the reference and `admin-users` is additive: it needs no migration. It tolerates Prod lacking `users.stripe_customer_id` (it then infers payment from `subscription_interval`) and a missing `password_reset_tokens` table.

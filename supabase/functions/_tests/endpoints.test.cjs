@@ -871,3 +871,417 @@ test("atlantis-financials resolves class shares and aliased issuers, and reports
   assert.equal(calls.length, 5);
   assert.equal((await handler(request("POST", {}))).status, 405);
 });
+
+const ADMIN_ENV = {
+  ADMIN_USERNAME: "admin",
+  ADMIN_PASSWORD: "correct horse battery",
+  ADMIN_SESSION_SECRET: "s".repeat(32),
+  ALLOWED_ORIGINS: "https://admin.example.test",
+};
+
+function adminRequest(body, { token, method = "POST", headers = {} } = {}) {
+  return new Request("https://functions.example.test", {
+    method,
+    ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }),
+    headers: { "content-type": "application/json", ...(token ? { "x-admin-token": token } : {}), ...headers },
+  });
+}
+
+async function adminLogin(handler, password = ADMIN_ENV.ADMIN_PASSWORD) {
+  const response = await handler(adminRequest({ action: "login", username: "admin", password }));
+  return response.status === 200 ? (await response.json()).token : null;
+}
+
+// Stateful fake of the service-role client surface admin-users uses; `log` records the order of deletions.
+function fakeAdminClient(options = {}) {
+  options.authUsers ??= [];
+  options.tables ??= {};
+  options.log ??= [];
+  const { authUsers, tables, log } = options;
+  const builder = (table) => {
+    let rows = [...(tables[table] ?? [])];
+    let mode = "select";
+    let slice = null;
+    const run = () => {
+      if (mode === "delete") {
+        if (options.missingTable === table) return { error: { code: "42P01", message: `relation "${table}" does not exist` } };
+        if (options.failDelete === table) return { error: { message: `boom ${table}` } };
+        const doomed = new Set(rows);
+        tables[table] = (tables[table] ?? []).filter((row) => !doomed.has(row));
+        log.push(`delete:${table}`);
+        return { error: null };
+      }
+      return { data: slice ? rows.slice(slice[0], slice[1] + 1) : rows, error: null };
+    };
+    const self = {
+      select: () => self,
+      order: () => self,
+      eq: (column, value) => {
+        rows = rows.filter((row) => String(row[column]).toLowerCase() === String(value).toLowerCase());
+        return self;
+      },
+      in: (column, values) => {
+        rows = rows.filter((row) => values.includes(row[column]));
+        return self;
+      },
+      range: (from, to) => {
+        slice = [from, to];
+        return self;
+      },
+      delete: () => {
+        mode = "delete";
+        return self;
+      },
+      maybeSingle: async () => ({ data: run().data?.[0] ?? null, error: null }),
+      then: (resolve, reject) => Promise.resolve(run()).then(resolve, reject),
+    };
+    return self;
+  };
+  return {
+    from: builder,
+    auth: {
+      admin: {
+        listUsers: async ({ page, perPage }) => ({
+          data: { users: authUsers.slice((page - 1) * perPage, page * perPage) },
+          error: null,
+        }),
+        getUserById: async (id) => {
+          const user = authUsers.find((candidate) => candidate.id === id);
+          return user
+            ? { data: { user }, error: null }
+            : { data: { user: null }, error: { status: 404, message: "User not found" } };
+        },
+        deleteUser: async (id) => {
+          if (options.failDelete === "auth") return { error: { message: "boom auth" } };
+          authUsers.splice(authUsers.findIndex((user) => user.id === id), 1);
+          log.push("delete:auth");
+          return { data: {}, error: null };
+        },
+      },
+    },
+  };
+}
+
+const ID_OWNER = "11111111-1111-4111-8111-111111111111";
+const ID_OTHER = "22222222-2222-4222-8222-222222222222";
+const ID_ADMIN = "33333333-3333-4333-8333-333333333333";
+const WS_OWNER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const WS_OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
+function adminFixture(overrides = {}) {
+  const now = Date.now();
+  return {
+    authUsers: [
+      {
+        id: ID_OWNER,
+        email: "Owner@Example.test",
+        created_at: "2026-02-01T00:00:00Z",
+        last_sign_in_at: "2026-03-01T00:00:00Z",
+        app_metadata: { provider: "google" },
+        user_metadata: { full_name: "Olive Owner" },
+      },
+      {
+        id: ID_OTHER,
+        email: "other@example.test",
+        created_at: "2026-04-01T00:00:00Z",
+        app_metadata: { provider: "linkedin_oidc" },
+        user_metadata: {},
+      },
+      { id: ID_ADMIN, email: "boss@example.test", created_at: "2026-01-01T00:00:00Z", app_metadata: {}, user_metadata: {} },
+    ],
+    tables: {
+      users: [
+        {
+          email: "owner@example.test",
+          stripe_customer_id: "cus_paid",
+          subscription_interval: "month",
+          last_payment_at: new Date(now - 5 * 86400000).toISOString(),
+          password_hash: "legacy-secret-hash",
+          phone: "555-0100",
+        },
+        { email: "other@example.test", stripe_customer_id: null, access_code_expires_at: new Date(now + 86400000).toISOString() },
+      ],
+      workspaces: [
+        { id: WS_OWNER, email: "owner@example.test", workspace_type: "connect_brokerage", auth_provider: "google" },
+        { id: WS_OTHER, email: "other@example.test", workspace_type: "upload_portfolio", auth_provider: "linkedin_oidc" },
+      ],
+      workspace_accounts: [
+        { id: "a1", workspace_id: WS_OWNER },
+        { id: "a2", workspace_id: WS_OWNER },
+        { id: "a3", workspace_id: WS_OTHER },
+      ],
+      workspace_holdings: [
+        { id: "h1", workspace_id: WS_OWNER, account_id: "a1" },
+        { id: "h2", workspace_id: WS_OWNER, account_id: "a1" },
+        { id: "h3", workspace_id: WS_OWNER, account_id: "a2" },
+        { id: "h4", workspace_id: WS_OTHER, account_id: "a3" },
+      ],
+      password_reset_tokens: [{ email: "owner@example.test" }, { email: "other@example.test" }],
+    },
+    ...overrides,
+  };
+}
+
+test("admin-users signs the administrator in only with the configured credentials and throttles guessing", async () => {
+  const handler = loadEndpoint("admin-users", { env: ADMIN_ENV });
+  const attempt = (username, password) => handler(adminRequest({ action: "login", username, password }));
+
+  const ok = await attempt("admin", ADMIN_ENV.ADMIN_PASSWORD);
+  assert.equal(ok.status, 200);
+  const session = await ok.json();
+  assert.match(session.token, /^v1\.[\w-]+\.[\w-]+$/);
+  assert.ok(Date.parse(session.expiresAt) > Date.now());
+  assert.ok(!JSON.stringify(session).includes(ADMIN_ENV.ADMIN_PASSWORD));
+
+  for (const [user, password] of [["admin", "wrong"], ["root", ADMIN_ENV.ADMIN_PASSWORD], [undefined, undefined], [{ a: 1 }, ["x"]], ["", ""]]) {
+    const response = await attempt(user, password);
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { error: "Invalid username or password." });
+  }
+
+  // Five failures from one client lock it out, even for the right password.
+  const blocked = await attempt("admin", ADMIN_ENV.ADMIN_PASSWORD);
+  assert.equal(blocked.status, 429);
+  assert.ok(Number(blocked.headers.get("retry-after")) > 0);
+  assert.equal((await blocked.json()).error, "Too many failed attempts. Try again later.");
+
+  assert.equal((await handler(adminRequest(undefined, { method: "GET" }))).status, 405);
+  assert.equal((await handler(adminRequest("not json"))).status, 400);
+  assert.equal((await handler(adminRequest({ action: "login", pad: "x".repeat(5000) }))).status, 413);
+});
+
+test("admin-users shares one failure budget across client addresses and refuses to run unconfigured", async () => {
+  const handler = loadEndpoint("admin-users", { env: ADMIN_ENV });
+  for (let i = 0; i < 30; i++) {
+    const response = await handler(
+      adminRequest({ action: "login", username: "admin", password: "nope" }, { headers: { "cf-connecting-ip": `10.0.0.${i}` } })
+    );
+    assert.equal(response.status, 401);
+  }
+  const lockedOut = await handler(
+    adminRequest({ action: "login", username: "admin", password: ADMIN_ENV.ADMIN_PASSWORD }, { headers: { "cf-connecting-ip": "10.9.9.9" } })
+  );
+  assert.equal(lockedOut.status, 429);
+
+  for (const env of [{ ADMIN_PASSWORD: "" }, { ADMIN_USERNAME: "" }, { ADMIN_SESSION_SECRET: "short" }]) {
+    const unconfigured = loadEndpoint("admin-users", { env: { ...ADMIN_ENV, ...env } });
+    const response = await unconfigured(adminRequest({ action: "login", username: "admin", password: ADMIN_ENV.ADMIN_PASSWORD }));
+    assert.equal(response.status, 503);
+  }
+});
+
+test("admin-users answers CORS preflight only for allowed origins and accepts the admin token header", async () => {
+  const handler = loadEndpoint("admin-users", { env: ADMIN_ENV });
+  const preflight = (origin) =>
+    handler(new Request("https://functions.example.test", { method: "OPTIONS", headers: { origin } }));
+  const allowed = await preflight("https://admin.example.test");
+  assert.equal(allowed.status, 204);
+  assert.equal(allowed.headers.get("access-control-allow-origin"), "https://admin.example.test");
+  assert.match(allowed.headers.get("access-control-allow-headers"), /x-admin-token/);
+  assert.equal((await preflight("https://attacker.test")).headers.get("access-control-allow-origin"), null);
+});
+
+test("admin-users rejects every list and delete without a valid, unexpired admin session", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-06-01T12:00:00Z") });
+  const createClient = () => {
+    throw new Error("the database must not be reached without an admin session");
+  };
+  const handler = loadEndpoint("admin-users", { env: ADMIN_ENV, createClient });
+  const token = await adminLogin(handler);
+  assert.ok(token);
+  const [version, payload, signature] = token.split(".");
+  const forgedPayload = Buffer.from(JSON.stringify({ sub: "admin", exp: Date.now() + 86400000 })).toString("base64url");
+  const rotated = loadEndpoint("admin-users", { env: { ...ADMIN_ENV, ADMIN_PASSWORD: "a different password" }, createClient });
+
+  const unauthorized = [
+    undefined,
+    "",
+    "garbage",
+    `${version}.${payload}`,
+    `${version}.${payload}.${signature}.extra`,
+    `${version}.${forgedPayload}.${signature}`,
+    `${version}.${payload}.${"A".repeat(signature.length)}`,
+    // An anon/user Supabase JWT is not an admin session.
+    "eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIn0.sig",
+  ];
+  for (const action of ["list", "delete", "something-else", undefined]) {
+    for (const candidate of unauthorized) {
+      const response = await handler(adminRequest({ action, userId: ID_OWNER, confirmEmail: "x" }, { token: candidate }));
+      assert.equal(response.status, 401);
+    }
+    assert.equal((await rotated(adminRequest({ action }, { token }))).status, 401);
+  }
+
+  t.mock.timers.setTime(Date.now() + 31 * 60 * 1000);
+  assert.equal((await handler(adminRequest({ action: "list" }, { token }))).status, 401);
+});
+
+test("admin-users lists and searches users with workspace and subscription details, without secrets", async () => {
+  const fixture = adminFixture();
+  const handler = loadEndpoint("admin-users", {
+    env: { ...ADMIN_ENV, ADMIN_PROTECTED_EMAILS: " Boss@Example.test " },
+    createClient: () => fakeAdminClient(fixture),
+  });
+  const token = await adminLogin(handler);
+  const list = async (body = {}) => {
+    const response = await handler(adminRequest({ action: "list", ...body }, { token }));
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+
+  const all = await list();
+  assert.equal(all.total, 3);
+  assert.equal(all.matched, 3);
+  assert.deepEqual(all.users.map((user) => user.id), [ID_OTHER, ID_OWNER, ID_ADMIN]);
+  const owner = all.users.find((user) => user.id === ID_OWNER);
+  assert.equal(owner.name, "Olive Owner");
+  assert.equal(owner.provider, "google");
+  assert.equal(owner.phone, "555-0100");
+  assert.equal(owner.subscription.status, "paid");
+  assert.equal(owner.subscription.stripeCustomerId, "cus_paid");
+  assert.ok(owner.subscription.expiresAt);
+  assert.equal(owner.workspace.type, "connect_brokerage");
+  assert.equal(owner.workspace.accounts, 2);
+  assert.equal(owner.workspace.holdings, 3);
+  const other = all.users.find((user) => user.id === ID_OTHER);
+  assert.equal(other.subscription.status, "free_code");
+  assert.equal(other.workspace.accounts, 1);
+  assert.equal(other.workspace.holdings, 1);
+  const boss = all.users.find((user) => user.id === ID_ADMIN);
+  assert.equal(boss.subscription.status, "none");
+  assert.equal(boss.workspace, null);
+  assert.equal(boss.protected, true);
+  assert.equal(owner.protected, false);
+  assert.ok(!JSON.stringify(all).includes("legacy-secret-hash"));
+  assert.ok(!JSON.stringify(all).includes("password_hash"));
+
+  for (const [q, expected] of [
+    ["OLIVE", [ID_OWNER]],
+    ["other@", [ID_OTHER]],
+    [ID_ADMIN.slice(0, 8), [ID_ADMIN]],
+    ["cus_paid", [ID_OWNER]],
+    ["555-0100", [ID_OWNER]],
+    ["example.test", [ID_OTHER, ID_OWNER, ID_ADMIN]],
+    ["nobody", []],
+  ]) {
+    assert.deepEqual((await list({ q })).users.map((user) => user.id), expected, q);
+  }
+  const limited = await list({ limit: 1 });
+  assert.equal(limited.users.length, 1);
+  assert.equal(limited.matched, 3);
+});
+
+test("admin-users classifies subscriptions, including environments without a stripe_customer_id column", async () => {
+  const now = Date.now();
+  const iso = (offset) => new Date(now + offset * 86400000).toISOString();
+  const fixture = adminFixture();
+  fixture.tables.users = [
+    { email: "owner@example.test", subscription_interval: "month", last_payment_at: iso(-5) },
+    { email: "other@example.test", subscription_interval: "month", last_payment_at: iso(-90) },
+    { email: "boss@example.test", subscription_interval: null, last_payment_at: iso(-1) },
+  ];
+  const handler = loadEndpoint("admin-users", { env: ADMIN_ENV, createClient: () => fakeAdminClient(fixture) });
+  const token = await adminLogin(handler);
+  const { users } = await (await handler(adminRequest({ action: "list" }, { token }))).json();
+  const statusOf = (id) => users.find((user) => user.id === id).subscription;
+  assert.equal(statusOf(ID_OWNER).status, "paid");
+  assert.equal(statusOf(ID_OWNER).stripeCustomerId, null);
+  assert.equal(statusOf(ID_OTHER).status, "expired");
+  // A sign-in row carries a timestamp but no interval, so it is not a payment.
+  assert.equal(statusOf(ID_ADMIN).status, "none");
+});
+
+test("admin-users deletes a verified user's data in order and leaves other users untouched", async () => {
+  const fixture = adminFixture();
+  const log = [];
+  const handler = loadEndpoint("admin-users", {
+    env: { ...ADMIN_ENV, ADMIN_PROTECTED_EMAILS: "boss@example.test" },
+    createClient: () => fakeAdminClient({ ...fixture, log }),
+  });
+  const token = await adminLogin(handler);
+  const remove = (body) => handler(adminRequest({ action: "delete", ...body }, { token }));
+
+  for (const [body, status] of [
+    [{}, 400],
+    [{ userId: "not-a-uuid", confirmEmail: "owner@example.test" }, 400],
+    [{ userId: "99999999-9999-4999-8999-999999999999", confirmEmail: "x@example.test" }, 404],
+    [{ userId: ID_OWNER }, 400],
+    [{ userId: ID_OWNER, confirmEmail: "other@example.test" }, 400],
+    [{ userId: ID_OWNER, confirmEmail: "owner@example.tes" }, 400],
+    [{ userId: ID_ADMIN, confirmEmail: "boss@example.test" }, 403],
+  ]) {
+    assert.equal((await remove(body)).status, status, JSON.stringify(body));
+  }
+  assert.deepEqual(log, []);
+  assert.equal(fixture.authUsers.length, 3);
+
+  const response = await remove({ userId: ID_OWNER, confirmEmail: "  OWNER@example.TEST " });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    success: true,
+    email: "Owner@Example.test",
+    deleted: { accounts: 2, holdings: 3, workspace: true, profile: true, resetTokens: true, authUser: true },
+  });
+  assert.deepEqual(log, [
+    "delete:workspace_holdings",
+    "delete:workspace_accounts",
+    "delete:workspaces",
+    "delete:users",
+    "delete:password_reset_tokens",
+    "delete:auth",
+  ]);
+  assert.deepEqual(fixture.authUsers.map((user) => user.id), [ID_OTHER, ID_ADMIN]);
+  assert.deepEqual(fixture.tables.users.map((row) => row.email), ["other@example.test"]);
+  assert.deepEqual(fixture.tables.workspaces.map((row) => row.id), [WS_OTHER]);
+  assert.deepEqual(fixture.tables.workspace_accounts.map((row) => row.id), ["a3"]);
+  assert.deepEqual(fixture.tables.workspace_holdings.map((row) => row.id), ["h4"]);
+  assert.deepEqual(fixture.tables.password_reset_tokens, [{ email: "other@example.test" }]);
+  assert.equal((await remove({ userId: ID_OWNER, confirmEmail: "owner@example.test" })).status, 404);
+});
+
+test("admin-users stops on a failed step, keeps the user listed, and can be retried", async () => {
+  const fixture = adminFixture();
+  const log = [];
+  const options = { ...fixture, failDelete: "workspace_accounts", log };
+  const client = fakeAdminClient(options);
+  const handler = loadEndpoint("admin-users", { env: ADMIN_ENV, createClient: () => client });
+  const token = await adminLogin(handler);
+  const attempt = () => handler(adminRequest({ action: "delete", userId: ID_OWNER, confirmEmail: "owner@example.test" }, { token }));
+
+  const failed = await attempt();
+  assert.equal(failed.status, 500);
+  const failure = await failed.json();
+  assert.match(failure.error, /portfolio accounts/);
+  assert.match(failure.error, /Already removed: portfolio holdings/);
+  assert.deepEqual(failure.completed, ["portfolio holdings"]);
+  assert.equal(fixture.authUsers.length, 3);
+  assert.equal(fixture.tables.users.length, 2);
+  assert.deepEqual(log, ["delete:workspace_holdings"]);
+
+  options.failDelete = "auth";
+  assert.equal((await attempt()).status, 500);
+  assert.equal(fixture.authUsers.length, 3);
+  assert.equal(fixture.tables.workspaces.length, 1);
+
+  options.failDelete = null;
+  const retried = await attempt();
+  assert.equal(retried.status, 200);
+  assert.deepEqual(fixture.authUsers.map((user) => user.id), [ID_OTHER, ID_ADMIN]);
+});
+
+test("admin-users deletes accounts that have no workspace and tolerates a missing reset-token table", async () => {
+  const fixture = adminFixture();
+  const log = [];
+  const handler = loadEndpoint("admin-users", {
+    env: ADMIN_ENV,
+    createClient: () => fakeAdminClient({ ...fixture, missingTable: "password_reset_tokens", log }),
+  });
+  const token = await adminLogin(handler);
+  const response = await handler(adminRequest({ action: "delete", userId: ID_ADMIN, confirmEmail: "boss@example.test" }, { token }));
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.deleted.workspace, false);
+  assert.equal(result.deleted.accounts, 0);
+  assert.deepEqual(log, ["delete:users", "delete:auth"]);
+  assert.deepEqual(fixture.authUsers.map((user) => user.id), [ID_OWNER, ID_OTHER]);
+});
