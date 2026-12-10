@@ -7,8 +7,8 @@ import Dialog from "@mui/material/Dialog";
 import DialogActions from "@mui/material/DialogActions";
 import DialogContent from "@mui/material/DialogContent";
 import DialogTitle from "@mui/material/DialogTitle";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
+import Field from "./Field";
 import { EMPTY, describeSubscription, describeWorkspace, formatDate, pluralize } from "./format";
 
 const sameEmail = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -101,15 +101,14 @@ export default function DeleteUserDialog({ user, onCancel, onConfirm }) {
         <Typography variant="body2" sx={{ mb: 1 }}>
           This cannot be undone. Type <strong>{user.email}</strong> to confirm.
         </Typography>
-        <TextField
+        <Field
+          id="admin-confirm-email"
           label="Type the user's email to confirm"
           value={typed}
           onChange={(e) => setTyped(e.target.value)}
           disabled={busy}
           autoComplete="off"
           autoFocus
-          fullWidth
-          size="small"
         />
         {error && (
           <Alert severity="error" sx={{ mt: 2 }}>
@@ -121,7 +120,17 @@ export default function DeleteUserDialog({ user, onCancel, onConfirm }) {
         <Button onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-        <Button color="error" variant="contained" onClick={confirm} disabled={!confirmed || busy}>
+        <Button
+          variant="contained"
+          onClick={confirm}
+          disabled={!confirmed || busy}
+          sx={{
+            backgroundColor: "#b91c1c",
+            borderColor: "#b91c1c",
+            color: "#fff",
+            "&:hover": { backgroundColor: "#991b1b", borderColor: "#991b1b" },
+          }}
+        >
           {busy ? "Deleting…" : "Delete user permanently"}
         </Button>
       </DialogActions>

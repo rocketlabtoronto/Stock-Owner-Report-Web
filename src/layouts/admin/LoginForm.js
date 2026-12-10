@@ -4,9 +4,9 @@ import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Paper from "@mui/material/Paper";
-import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import adminService from "services/adminService";
+import Field from "./Field";
 
 export function loginErrorMessage(error) {
   if (error.status === 429) {
@@ -54,23 +54,21 @@ export default function LoginForm({ notice, onSignedIn }) {
             {message}
           </Alert>
         )}
-        <TextField
+        <Field
+          id="admin-username"
           label="Username"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
           autoComplete="username"
           autoFocus
-          fullWidth
-          margin="dense"
         />
-        <TextField
+        <Field
+          id="admin-password"
           label="Password"
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           autoComplete="current-password"
-          fullWidth
-          margin="dense"
         />
         <Button type="submit" variant="contained" fullWidth disabled={busy || !username.trim() || !password} sx={{ mt: 2 }}>
           {busy ? "Signing in…" : "Sign in"}

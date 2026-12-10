@@ -68,7 +68,7 @@ function UserRow({ user, onDelete }) {
         {user.protected ? (
           <Chip size="small" variant="outlined" label="Protected" />
         ) : (
-          <Button size="small" color="error" onClick={() => onDelete(user)} aria-label={`Delete ${user.email}`}>
+          <Button size="small" sx={{ color: "#b91c1c" }} onClick={() => onDelete(user)} aria-label={`Delete ${user.email}`}>
             Delete
           </Button>
         )}
@@ -180,8 +180,7 @@ export default function UsersPanel({ token, onExpired, onSignOut }) {
       <Box sx={{ display: "flex", gap: 2, alignItems: "center", mb: 2, flexWrap: "wrap" }}>
         <TextField
           type="search"
-          label="Search users"
-          placeholder="Email, name, user ID, phone or Stripe ID"
+          placeholder="Search by email, name, user ID, phone or Stripe ID"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           size="small"
