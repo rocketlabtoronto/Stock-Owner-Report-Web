@@ -1285,3 +1285,38 @@ test("admin-users deletes accounts that have no workspace and tolerates a missin
   assert.deepEqual(log, ["delete:users", "delete:auth"]);
   assert.deepEqual(fixture.authUsers.map((user) => user.id), [ID_OWNER, ID_OTHER]);
 });
+
+test("account-status reports a deletion only when Supabase Auth definitely has no such account", async () => {
+  const lookups = { [ID_OWNER]: { data: { user: { id: ID_OWNER } }, error: null } };
+  let failure = null;
+  const createClient = () => ({
+    auth: {
+      admin: {
+        getUserById: async (id) =>
+          failure ?? lookups[id] ?? { data: { user: null }, error: { status: 404, code: "user_not_found", message: "User not found" } },
+      },
+    },
+  });
+  const handler = loadEndpoint("account-status", { createClient });
+  const ask = async (body, method = "POST") => {
+    const response = await handler(request(method, body));
+    return { status: response.status, body: await response.json() };
+  };
+
+  assert.deepEqual(await ask({ userId: ID_OWNER }), { status: 200, body: { deleted: false } });
+  assert.deepEqual(await ask({ userId: ID_OTHER }), { status: 200, body: { deleted: true } });
+  for (const body of [{}, { userId: "not-a-uuid" }, { userId: 42 }]) {
+    assert.equal((await ask(body)).status, 400);
+  }
+  assert.equal((await ask(undefined, "GET")).status, 405);
+  assert.equal((await handler(request("POST", { userId: ID_OWNER, pad: "x".repeat(600) }))).status, 413);
+
+  for (failure of [
+    { data: { user: null }, error: { status: 500, message: "auth is down" } },
+    { data: { user: null }, error: null },
+  ]) {
+    const result = await ask({ userId: ID_OTHER });
+    assert.equal(result.status, 500);
+    assert.equal(result.body.deleted, undefined);
+  }
+});

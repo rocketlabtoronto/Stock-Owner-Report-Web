@@ -53,11 +53,12 @@ The confirmation dialog names the user (email, name, ID, workspace and subscript
 
 The data goes first and the sign-in account last. If a step fails, the response names what was already removed, the user stays listed, and the deletion can simply be retried.
 
+The user's browsers are wiped too, the next time the site is open there. Each browser remembers the account that owns its cached data (`sor_data_owner` in `localStorage`, kept across sign-out) and, on page load, when the tab becomes visible again (at most once a minute) and whenever its session ends, asks the `account-status` Edge function whether that account still exists. Only a definite "not found" from Supabase Auth counts; network or server errors keep the data. On a deletion, [deletedAccountService.js](../src/services/deletedAccountService.js) ends the local session, resets the stores, clears `localStorage` and `sessionStorage` (cached accounts, holdings, SnapTrade credentials, consent and report caches) and reloads the page. `account-status` takes only an account id and returns only `{ deleted }`, because a deleted account's own session no longer works.
+
 Not removed, and stated in the dialog:
 
 - The Stripe customer and subscription. **Deleting a paying user does not cancel or refund their subscription**; cancel it in Stripe. The dialog shows a prominent warning for active paid subscriptions.
 - Brokerage connections held by SnapTrade (`snaptrade_users` has no link to the user's email).
-- Anything cached in the user's own browser.
 
 A later Stripe webhook for a still-active subscription can recreate a profile row.
 

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import workspaceService from "../services/workspaceService";
+import { checkDataOwner, rememberDataOwner } from "../services/deletedAccountService";
 import { accountFromSession, forgetSessionProvider } from "../utils/sessionAccount";
 import { useWorkspaceStore } from "./useWorkspaceStore";
 
@@ -95,16 +96,19 @@ export function syncSessionStore() {
       ...(sameAccount ? {} : { subscription: null }),
     });
     if (account && !sameAccount) refreshSubscription(session.access_token);
+    if (session?.user?.id) rememberDataOwner(session.user.id);
     if (event === "SIGNED_OUT") {
       // A workspace is only usable with the session that resolved it.
       useWorkspaceStore.getState().clearWorkspace();
       forgetSessionProvider();
+      // A session can end because its account was deleted; if so, wipe that account's data.
+      checkDataOwner({ force: true });
     }
   }).data.subscription;
 }
 
 // Ends the session in this browser. Accounts and SnapTrade credentials cached in the browser
-// are kept, as before.
+// are kept, as before, unless the account itself is later deleted (see deletedAccountService).
 export async function signOut() {
   try {
     const { error } = await workspaceService.signOut();

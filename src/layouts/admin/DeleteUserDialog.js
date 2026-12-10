@@ -89,13 +89,15 @@ export default function DeleteUserDialog({ user, onCancel, onConfirm }) {
               : "No workspace or portfolio data exists for this user"}
           </li>
           <li>Any pending password-reset tokens</li>
+          <li>
+            Data cached in the browsers they signed in on, the next time the site is open there
+          </li>
         </Box>
 
         <Typography variant="subtitle2">Will not be deleted</Typography>
         <Box component="ul" sx={{ mt: 0.5, mb: 2, pl: 3 }} aria-label="Data that will be kept">
           <li>Their Stripe customer, subscription and payment history</li>
           <li>Brokerage connections held by SnapTrade</li>
-          <li>Data cached in the user&apos;s own browser</li>
         </Box>
 
         <Typography variant="body2" sx={{ mb: 1 }}>

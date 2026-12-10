@@ -83,6 +83,12 @@ const workspaceService = {
     return supabase.auth.signOut({ scope: "local" });
   },
 
+  // Whether the account that owns this browser's cached data has been deleted. Asked with the
+  // anon key: deleting an account also ends its sessions, so its own token may no longer work.
+  getAccountStatus(userId) {
+    return callFunction("account-status", { body: { userId }, accessToken: SUPABASE_ANON_KEY });
+  },
+
   resolveWorkspace() {
     return callFunction("resolve-workspace", { method: "GET" });
   },
