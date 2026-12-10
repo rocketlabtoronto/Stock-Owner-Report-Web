@@ -39,7 +39,7 @@ async function serveLandingSettings() {
     if (!url || !key) throw new Error("Missing public Supabase configuration");
     const response = await fetch(
       `${url}/rest/v1/app_availability?select=enter_app_enabled,brokerage_connection_enabled`,
-      { headers: { apikey: key }, signal: AbortSignal.timeout(3000) }
+      { headers: { apikey: key, "Accept-Profile": "public" }, signal: AbortSignal.timeout(3000) }
     );
     if (!response.ok) throw new Error(`Availability lookup failed (${response.status})`);
     const [settings] = await response.json();

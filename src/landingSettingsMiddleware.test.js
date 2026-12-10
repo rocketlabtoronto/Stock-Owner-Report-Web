@@ -41,6 +41,10 @@ test.each([
   });
   const response = await middleware(request("/landing-settings.js"));
   expect(response.status).toBe(200);
+  expect(global.fetch).toHaveBeenCalledWith(
+    "https://example.supabase.co/rest/v1/app_availability?select=enter_app_enabled,brokerage_connection_enabled",
+    expect.objectContaining({ headers: { apikey: "placeholder", "Accept-Profile": "public" } })
+  );
   expect(await response.text()).toBe(
     `window.isOffline = ${!enterAppEnabled};\nwindow.brokerageConnectionEnabled = ${brokerageEnabled};`
   );
