@@ -44,8 +44,10 @@ const agGridOverrides = {
   // A holding with no figures recedes, and a missing figure is a quiet dash instead of "N/A".
   "& .sor-row-unavailable .ag-cell": { background: "#fafbfc", color: "#6b7280" },
   "& .ag-cell.sor-unavailable": { color: "#a3abb8" },
+  "& .sor-row-preview-blurred": { filter: "blur(6px)", userSelect: "none" },
 };
 
+const PREVIEW_ROW_LIMIT = 5;
 // Shown in place of the model's "N/A"; the tooltip says what is missing.
 const DASH = "—";
 const NO_STATEMENTS_TOOLTIP =
@@ -323,6 +325,8 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
   const columns = Array.isArray(data?.columns) ? data.columns : emptyList;
   const rows = Array.isArray(data?.rows) ? data.rows : emptyList;
   const hasValidData = columns.length > 0 && Array.isArray(data?.rows);
+  const shouldApplyPaywall = Boolean(paywall?.enabled);
+  const shouldBlurRows = shouldApplyPaywall && rows.length > PREVIEW_ROW_LIMIT;
 
   // Holdings with no figure in any money column (funds, or companies the data sources lack).
   const unavailableRows = useMemo(
@@ -395,6 +399,7 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
       tooltipValueGetter: (params) => {
         if (params.value == null) return "";
         if (params.node?.rowPinned) {
+          if (shouldBlurRows) return "";
           return params.value === UNAVAILABLE ? "No amounts to total" : String(params.value);
         }
         // The bubble explains this cell; a second, native tooltip would repeat it.
@@ -421,15 +426,18 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
         return { fontSize: 11.5 };
       },
     })),
-    [orderedColumns, moneyColumnNames, unavailableRows, holdingsOnly, measuredWidths]
+    [orderedColumns, moneyColumnNames, unavailableRows, holdingsOnly, measuredWidths, shouldBlurRows]
   );
 
   const rowClassRules = useMemo(
     () => ({
       "sor-row-unavailable": (params) =>
         !holdingsOnly && !params.node?.rowPinned && unavailableRows.has(params.data),
+      "sor-row-preview-blurred": ({ node }) =>
+        shouldBlurRows &&
+        (node.rowPinned ? node.rowPinned === "bottom" : (node.rowIndex ?? -1) >= PREVIEW_ROW_LIMIT),
     }),
-    [unavailableRows, holdingsOnly]
+    [unavailableRows, holdingsOnly, shouldBlurRows]
   );
 
   // An Upload Portfolio report adds only the row's Edit action, which turns that row's Shares
@@ -544,8 +552,6 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
       .filter(Boolean)
       .join(" ");
   }, [rows]);
-
-  const shouldApplyPaywall = Boolean(paywall?.enabled);
 
   if (loading) {
     return (
@@ -747,16 +753,6 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
           tooltipHideDelay={2000}
           enableBrowserTooltips
           rowClassRules={rowClassRules}
-          getRowStyle={(params) => {
-            if (params?.node?.rowPinned) return null;
-            if (shouldApplyPaywall && (params?.node?.rowIndex ?? -1) >= 5) {
-              return {
-                filter: "blur(6px)",
-                userSelect: "none",
-              };
-            }
-            return null;
-          }}
           onGridReady={(params) => {
             gridApiRef.current = params.api;
             sizeColumnsToFit();

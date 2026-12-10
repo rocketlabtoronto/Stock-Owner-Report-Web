@@ -6,7 +6,7 @@ This is the implementation guide for the dashboard's business rules and integrat
 
 [routes.js](../src/routes.js) lazy-loads React pages. [public/index.html](../public/index.html) sends `/` and `/index.html` to the [landing page](../public/landing_page.html). Within React, default and unknown paths redirect to `/brokeragesAndAccounts`.
 
-Dashboard routes are public. Financial statements show the first five rows and blur the rest for anyone without a subscription, signed in or not, and offer **Subscribe**. A signed-in account with a paid, unexpired subscription sees the full report (see [Sign-in and subscriptions](#sign-in-and-subscriptions)).
+Dashboard routes are public. Financial statements show the first five rows for anyone without a subscription, signed in or not. When there are more than five rows, the remaining rows and the pinned totals are blurred, and the report offers **Subscribe**. A signed-in account with a paid, unexpired subscription sees the full report (see [Sign-in and subscriptions](#sign-in-and-subscriptions)).
 
 ## Accounts and statements
 

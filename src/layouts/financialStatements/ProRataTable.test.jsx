@@ -34,6 +34,32 @@ test("money columns reserve space for holdings and currency totals beside pinned
   expect(mockGridProps.columnDefs.find((column) => column.colId === "actions").pinned).toBe("right");
 });
 
+test.each([
+  [6, true, true],
+  [5, true, false],
+  [6, false, false],
+])("blurs pinned totals only when holdings are blurred (%i holdings, paywall %s)", (count, enabled, blurred) => {
+  const columns = [{ name: "Company" }, { name: "Currency" }, { name: "Equity" }];
+  const rows = Array.from({ length: count }, (_, index) => ({
+    Company: `Company ${index + 1}`,
+    Currency: index % 2 ? "CAD" : "USD",
+    Equity: index % 2 ? "CA$10" : "$10",
+  }));
+  render(<ProRataTable loading={false} data={{ columns, rows }} paywall={{ enabled, signedIn: true }} />);
+
+  const isBlurred = mockGridProps.rowClassRules["sor-row-preview-blurred"];
+  expect(isBlurred({ node: { rowIndex: 4 } })).toBe(false);
+  expect(isBlurred({ node: { rowIndex: count - 1 } })).toBe(blurred);
+
+  const equity = mockGridProps.columnDefs.find((column) => column.field === "Equity");
+  expect(mockGridProps.pinnedBottomRowData).toHaveLength(2);
+  mockGridProps.pinnedBottomRowData.forEach((total, rowIndex) => {
+    const node = { rowPinned: "bottom", rowIndex };
+    expect(isBlurred({ node })).toBe(blurred);
+    expect(equity.tooltipValueGetter({ node, value: total.Equity })).toBe(blurred ? "" : total.Equity);
+  });
+});
+
 test("remeasures the wider font weight after fonts load", () => {
   const descriptor = Object.getOwnPropertyDescriptor(document, "fonts");
   const fonts = new EventTarget();
