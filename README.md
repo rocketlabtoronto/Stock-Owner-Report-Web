@@ -54,6 +54,8 @@ Set production browser variables in the host or an ignored `.env.production.loca
 
 Vercel calls the stable deployment within each project "Production": in the **Dev project**, that still means the Dev site and Dev data, not the public Production application.
 
+The landing page's **Enter The App** action shows a maintenance dialog when the Vercel project sets `LANDING_IS_OFFLINE=true`. Set it to `false` for Dev and to `true` for Production during maintenance; redeploy the affected project after changing it. The setting affects the landing-page action only, not direct app URLs, and defaults to `false` outside Vercel.
+
 For manual Dev deployments, first link your local CLI to Dev (this workspace is already linked), then deploy:
 
 ```powershell

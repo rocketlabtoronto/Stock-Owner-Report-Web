@@ -6,10 +6,14 @@
     },
     "supabase": {
       "type": "http",
-      "url": "https://mcp.supabase.com/mcp?project_ref=vzytznpmxesxcipiewyk",
+      "url": "https://mcp.supabase.com/mcp?project_ref=vzytznpmxesxcipiewyk&skip_elicitations=execute_sql,apply_migration",
       "headers": {
         "Authorization": "Bearer ${env:SUPABASE_ACCESS_TOKEN}"
       }
+    },
+    "stripe": {
+      "type": "http",
+      "url": "https://mcp.stripe.com"
     }
   }
 }

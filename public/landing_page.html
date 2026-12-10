@@ -262,6 +262,36 @@
     .image-modal-close:hover{
       background:var(--button-hover);
     }
+    .maintenance-dialog{
+      width:min(440px, calc(100% - 32px));
+      padding:32px;
+      border:1px solid var(--line);
+      color:var(--ink);
+      background:var(--panel);
+      box-shadow:0 20px 60px rgba(0,0,0,.2);
+      font:inherit;
+    }
+    .maintenance-dialog::backdrop{background:rgba(6,26,54,.72)}
+    .maintenance-dialog h2{
+      margin:0 0 12px;
+      font-size:22px;
+      line-height:1.3;
+    }
+    .maintenance-dialog p{
+      margin:0 0 24px;
+      color:var(--muted);
+      font-size:15px;
+      line-height:1.7;
+    }
+    .maintenance-dialog button{
+      min-width:0;
+      cursor:pointer;
+      font-family:inherit;
+    }
+    .maintenance-dialog button:focus-visible{
+      outline:2px solid var(--ink);
+      outline-offset:3px;
+    }
     .footer{
       margin:20px 0 28px;
       border-top:1px solid var(--line);
@@ -330,7 +360,7 @@
           <p class="lead">See your share of profits, assets, and liabilities across every stock you own. Review your holdings through the same owner-style lens used by long-term institutional investors.</p>
           <div class="hero-actions">
             <a class="button" href="#sample-report">View Sample Report</a>
-             <a class="button" href="/brokeragesAndAccounts">Enter The App</a>
+            <a class="button" id="enterApp" href="/brokeragesAndAccounts">Enter The App</a>
           </div>
         </div>
         <div class="hero-image">
@@ -397,8 +427,30 @@
     </div>
   </div>
 
+  <dialog class="maintenance-dialog" id="maintenanceDialog" aria-labelledby="maintenanceTitle" aria-describedby="maintenanceMessage">
+    <h2 id="maintenanceTitle">Temporarily unavailable</h2>
+    <p id="maintenanceMessage">The app is currently unavailable for maintenance. Please check back soon.</p>
+    <button class="button" id="maintenanceClose" type="button" autofocus>Close</button>
+  </dialog>
+
+  <script src="/landing-settings.js"></script>
   <script>
     (function () {
+      var enterApp = document.getElementById("enterApp");
+      var maintenanceDialog = document.getElementById("maintenanceDialog");
+      enterApp.addEventListener("click", function (event) {
+        if (window.isOffline === true) {
+          event.preventDefault();
+          maintenanceDialog.showModal();
+        }
+      });
+      document.getElementById("maintenanceClose").addEventListener("click", function () {
+        maintenanceDialog.close();
+      });
+      maintenanceDialog.addEventListener("close", function () {
+        enterApp.focus();
+      });
+
       var modal = document.getElementById("imageModal");
       var modalImage = document.getElementById("imageModalImg");
       var closeButton = document.getElementById("imageModalClose");

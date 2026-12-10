@@ -1,4 +1,5 @@
 {
+  "workbench.colorTheme": "Light Modern",
   "deno.enable": true,
   "deno.config": "./supabase/functions/deno.json",
   "[typescript]": {
