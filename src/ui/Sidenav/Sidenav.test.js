@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import PropTypes from "prop-types";
 import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
@@ -7,9 +8,12 @@ import { CustomControllerProvider } from "context";
 import { useAppStore } from "stores/store";
 import { useSessionStore } from "stores/useSessionStore";
 import Sidenav from "ui/Sidenav";
+import DashboardLayout from "ui/LayoutContainers/DashboardLayout";
+import DashboardNavbar from "ui/Navbars/DashboardNavbar";
 
 jest.mock("services/workspaceService", () => ({ __esModule: true, default: {} }));
 jest.mock("@mui/material/useMediaQuery");
+jest.mock("ui/Navbars/DashboardNavbar/AccountControls", () => () => null);
 
 beforeEach(() => {
   useMediaQuery.mockReturnValue(true);
@@ -20,17 +24,20 @@ const navigationRoutes = [
   { key: "manual", route: "/manual", name: "The Owner's Manual", icon: "book" },
 ];
 
-function Navigation() {
+function Navigation({ children = null }) {
   return (
     <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <CustomControllerProvider>
         <ThemeProvider theme={theme}>
           <Sidenav routes={navigationRoutes} />
+          {children}
         </ThemeProvider>
       </CustomControllerProvider>
     </MemoryRouter>
   );
 }
+
+Navigation.propTypes = { children: PropTypes.node };
 
 test("offers Sign Out while signed in, not for accounts cached in a signed-out browser", () => {
   useAppStore.setState({ accounts: [{ Account: "Questrade - TFSA", holdings: [] }] });
@@ -137,6 +144,22 @@ test("reopening the floating menu restores its first navigation item", () => {
   fireEvent.click(screen.getByRole("button", { name: "Open Menu" }));
   expect(navigation.scrollTop).toBe(0);
   expect(screen.getByRole("link", { name: "Brokerages" })).toBeTruthy();
+});
+
+test("the open floating menu stacks above the report header", () => {
+  useMediaQuery.mockReturnValue(false);
+  render(
+    <Navigation>
+      <DashboardLayout fillPage>
+        <DashboardNavbar />
+      </DashboardLayout>
+    </Navigation>
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open Menu" }));
+
+  const zIndex = (element) => Number(getComputedStyle(element).zIndex);
+  const navigation = screen.getByRole("navigation", { name: "Main navigation" });
+  expect(zIndex(screen.getByRole("banner"))).toBeLessThan(zIndex(navigation));
 });
 
 test("following an existing navigation link closes the floating menu", () => {

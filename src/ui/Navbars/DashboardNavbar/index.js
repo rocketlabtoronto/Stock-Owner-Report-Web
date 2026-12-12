@@ -11,7 +11,6 @@ function DashboardNavbar({ absolute = false }) {
       color="inherit"
       elevation={0}
       sx={{
-        zIndex: 1201,
         background: "#ffffff !important",
         borderBottom: "1px solid #d6d9de",
         boxShadow: "none !important",
