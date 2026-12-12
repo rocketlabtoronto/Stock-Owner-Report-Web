@@ -288,6 +288,20 @@ const buildDocumentHtml = ({
   <![endif]-->`
     : "";
 
+  // Word ignores the body margin and lays HTML out on a portrait page, where the report's
+  // columns run past the right edge; use the same landscape page as the PDF export.
+  const wordPageStyles = wordCompatible
+    ? `
+    @page WordSection1 {
+      size: 11in 8.5in;
+      mso-page-orientation: landscape;
+      margin: 0.5in;
+    }
+    div.WordSection1 {
+      page: WordSection1;
+    }`
+    : "";
+
   return `<!doctype html>
 ${htmlTag}
 <head>
@@ -336,10 +350,11 @@ ${htmlTag}
     }
     tr.total-row td {
       font-weight: 700;
-    }
+    }${wordPageStyles}
   </style>
 </head>
 <body>
+  <div class="WordSection1">
   <h1>${escapeHtml(title || "Report")}</h1>
   ${subtitle ? `<p class="meta">${escapeHtml(subtitle)}</p>` : ""}
   <p class="meta">Generated: ${escapeHtml(new Date().toLocaleString())}</p>
@@ -352,6 +367,7 @@ ${htmlTag}
       ${bodyRows}
     </tbody>
   </table>
+  </div>
 </body>
 </html>`;
 };
