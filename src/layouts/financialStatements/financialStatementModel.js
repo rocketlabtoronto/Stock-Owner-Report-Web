@@ -80,9 +80,13 @@ export function createFinancialRow(
   // X = shares outstanding / shares held in this account, rounded to a whole number.
   const sharesPerShareOwned = Math.max(1, Math.round(shares / quantity));
   row["Ownership Share"] = `~ 1 in ${wholeNumberFormatter.format(sharesPerShareOwned)} shares`;
+  // Row metadata, not a column: the fiscal date behind each figure shown, for the period label.
+  const periods = {};
   for (const [name, tag] of Object.entries(report.fields)) {
     row[name] = formatMoney((Number(tags[tag]?.value) / shares) * quantity, currency);
+    if (row[name] !== UNAVAILABLE && tags[tag].fy_end_date) periods[name] = tags[tag].fy_end_date;
   }
+  if (Object.keys(periods).length) row.__periods = periods;
   return row;
 }
 

@@ -19,6 +19,7 @@ import {
 } from "services/pdfExportService";
 import AccountSelector from "./AccountSelector";
 import ProRataTable from "./ProRataTable";
+import ReportingPeriod from "./ReportingPeriod";
 import useFinancialStatement from "./useFinancialStatement";
 
 const exporters = {
@@ -40,6 +41,7 @@ export default function FinancialStatement({ report }) {
   // Guests and accounts without a subscription see the first rows only. Nothing is hidden
   // while the subscription is still being checked, so subscribers never see the paywall flash.
   const needsSubscription = useSubscription().status === "none";
+  const paywallEnabled = needsSubscription && selectedAccount?.holdings?.length > 5;
   const workspace = useWorkspaceStore((state) => state.workspace);
   const hasRows = aggregatedData.rows.length > 0;
   const closeExportMenu = () => setExportAnchor(null);
@@ -169,11 +171,28 @@ export default function FinancialStatement({ report }) {
           </Menu>
         </Box>
         {allAccountsWithLogos.length > 0 && (
-          <AccountSelector
-            accounts={allAccountsWithLogos}
-            selectedAccountId={selectedAccount?.id}
-            onSelect={selectAccount}
-          />
+          <Box
+            sx={{
+              mb: 1,
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              columnGap: 2,
+              rowGap: 0.5,
+            }}
+          >
+            <AccountSelector
+              accounts={allAccountsWithLogos}
+              selectedAccountId={selectedAccount?.id}
+              onSelect={selectAccount}
+            />
+            {/* Blurred preview rows stay unnamed, so the per-company dates wait for a subscription. */}
+            <ReportingPeriod
+              rows={aggregatedData.rows}
+              periodType={report.periodType}
+              showBreakdown={!paywallEnabled}
+            />
+          </Box>
         )}
         <Box
           id={explanationId}
@@ -198,7 +217,7 @@ export default function FinancialStatement({ report }) {
           loading={loading}
           data={aggregatedData}
           paywall={{
-            enabled: needsSubscription && selectedAccount?.holdings?.length > 5,
+            enabled: paywallEnabled,
             signedIn,
             onSignIn: () => setSignIn({}),
             onSubscribe: handleSubscribe,

@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types -- Component mocks only forward test content. */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   exportFinancialReportToHtml,
   exportFinancialReportToPdf,
@@ -167,4 +167,53 @@ test("account selection enables supported accounts and disables unsupported acco
   expect(unsupported.disabled).toBe(true);
   fireEvent.click(unsupported);
   expect(mockStatement.selectAccount).toHaveBeenCalledTimes(1);
+});
+
+test("the reporting period follows the figures shown, with each company's date when they differ", () => {
+  mockSubscription = { status: "subscribed" };
+  mockStatement.aggregatedData.rows = [
+    { Company: "ALPHA (A)", __periods: { Assets: "2024-12-31", "Cash & Equivalents": "2023-12-31" } },
+    { Company: "BETA (B)", __periods: { Assets: "2026-05-31" } },
+    { Company: "FUND (F)" },
+  ];
+  const { rerender } = render(<FinancialStatement report={balanceSheet} />);
+  expect(screen.getByTestId("reporting-period").textContent).toBe(
+    "As of fiscal year-ends between December 31, 2023 and May 31, 2026"
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Dates by company" }));
+  const dates = within(screen.getByRole("dialog", { name: "Balance sheet date by company" }));
+  expect(dates.getAllByRole("term").map((term) => term.textContent)).toEqual([
+    "May 31, 2026",
+    "December 31, 2024",
+    "December 31, 2023",
+  ]);
+  expect(dates.getAllByRole("definition").map((list) => list.textContent)).toEqual([
+    "BETA (B)",
+    "ALPHA (A)Assets only",
+    "ALPHA (A)Cash & Equivalents only",
+  ]);
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+
+  // New figures (another account, a reload, an edited share count) restate the period.
+  mockStatement.aggregatedData.rows = [{ Company: "BETA (B)", __periods: { Revenue: "2026-05-31" } }];
+  rerender(<FinancialStatement report={incomeStatement} />);
+  expect(screen.getByTestId("reporting-period").textContent).toBe("For the year ended May 31, 2026");
+  expect(screen.queryByRole("button", { name: "Dates by company" })).toBeNull();
+
+  mockStatement.aggregatedData.rows = [];
+  rerender(<FinancialStatement report={incomeStatement} />);
+  expect(screen.queryByTestId("reporting-period")).toBeNull();
+});
+
+test("the preview states the period but does not name the blurred holdings", () => {
+  mockStatement.aggregatedData.rows = [
+    { Company: "ALPHA (A)", __periods: { Revenue: "2024-12-31" } },
+    { Company: "BETA (B)", __periods: { Revenue: "2026-05-31" } },
+  ];
+  render(<FinancialStatement report={incomeStatement} />);
+  expect(ProRataTable.mock.lastCall[0].paywall.enabled).toBe(true);
+  expect(screen.getByTestId("reporting-period").textContent).toBe(
+    "For fiscal years ended between December 31, 2024 and May 31, 2026"
+  );
+  expect(screen.queryByRole("button", { name: "Dates by company" })).toBeNull();
 });

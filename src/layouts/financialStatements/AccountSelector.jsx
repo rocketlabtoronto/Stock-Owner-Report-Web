@@ -6,7 +6,7 @@ const ellipsis = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "elli
 
 export default function AccountSelector({ accounts, selectedAccountId, onSelect }) {
   return (
-    <Box display="flex" flexWrap="wrap" gap={0.75} mb={1}>
+    <Box display="flex" flexWrap="wrap" gap={0.75}>
       {accounts.map((account) => {
         const selected = selectedAccountId === account.id;
         const available = account.isAvailable !== false;

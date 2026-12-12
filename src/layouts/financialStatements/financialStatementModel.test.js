@@ -40,6 +40,8 @@ test("balance sheet uses each tag's latest non-null value and preserves money ro
     Equity: "$0",
     "Cash & Equivalents": "N/A",
     Liabilities: "-$2",
+    // Assets' date is its newest non-null value; a line with no figure has no date.
+    __periods: { Assets: "2025-12-31", Equity: "2025-12-31", Liabilities: "2025-12-31" },
   });
 });
 
@@ -52,7 +54,7 @@ test("income statement maps all report fields and writes large ownership ratios 
         financial("Revenue", 20_000_000),
         financial("GrossProfit", 10_000_000),
         financial("OperatingProfit", 6_000_000),
-        financial("NetIncome", 0),
+        financial("NetIncome", 0, "2026-05-31"),
       ],
       incomeStatement
     )
@@ -65,6 +67,12 @@ test("income statement maps all report fields and writes large ownership ratios 
     "Gross Profit": "$5",
     "Operating Profit": "$3",
     "Net Income": "$0",
+    __periods: {
+      Revenue: "2025-12-31",
+      "Gross Profit": "2025-12-31",
+      "Operating Profit": "2025-12-31",
+      "Net Income": "2026-05-31",
+    },
   });
 });
 

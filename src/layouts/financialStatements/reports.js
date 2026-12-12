@@ -1,8 +1,11 @@
 import { HOLDING_COLUMNS } from "utils/reportCurrency";
 
-const createReport = (title, fields, explanation, fontSize) => ({
+// periodType: "instant" figures are a position on one date (balance sheet); "duration" figures
+// cover the fiscal year that ends on it (income statement).
+const createReport = (title, fields, explanation, fontSize, periodType) => ({
   title,
   fields,
+  periodType,
   columns: [...HOLDING_COLUMNS, ...Object.keys(fields)].map((name) => ({
     name,
     align: name === "Company" ? "left" : "right",
@@ -27,7 +30,8 @@ export const balanceSheet = createReport(
     "calculate 1% of its assets, cash, liabilities, and equity. and other balance sheet items—so " +
     "you can see exactly what resources and obligations your investment represents, just as if you " +
     "personally owned that fraction of the entire business.",
-  14
+  14,
+  "instant"
 );
 
 export const incomeStatement = createReport(
@@ -44,5 +48,6 @@ export const incomeStatement = createReport(
     "you own 1% of a company, we calculate 1% of its revenue, gross profit, operating " +
     "profit, and net income—so you can see exactly what earnings and costs your investment " +
     "represents, just as if you personally owned that fraction of the entire business.",
-  13
+  13,
+  "duration"
 );
