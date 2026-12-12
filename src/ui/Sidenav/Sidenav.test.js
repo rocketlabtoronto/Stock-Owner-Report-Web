@@ -1,6 +1,7 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ThemeProvider } from "@mui/material/styles";
+import useMediaQuery from "@mui/material/useMediaQuery";
 import theme from "assets/theme";
 import { CustomControllerProvider } from "context";
 import { useAppStore } from "stores/store";
@@ -8,6 +9,28 @@ import { useSessionStore } from "stores/useSessionStore";
 import Sidenav from "ui/Sidenav";
 
 jest.mock("services/workspaceService", () => ({ __esModule: true, default: {} }));
+jest.mock("@mui/material/useMediaQuery");
+
+beforeEach(() => {
+  useMediaQuery.mockReturnValue(true);
+});
+
+const navigationRoutes = [
+  { key: "dashboard", route: "/brokeragesAndAccounts", name: "Brokerages", icon: "account" },
+  { key: "manual", route: "/manual", name: "The Owner's Manual", icon: "book" },
+];
+
+function Navigation() {
+  return (
+    <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <CustomControllerProvider>
+        <ThemeProvider theme={theme}>
+          <Sidenav routes={navigationRoutes} />
+        </ThemeProvider>
+      </CustomControllerProvider>
+    </MemoryRouter>
+  );
+}
 
 test("offers Sign Out while signed in, not for accounts cached in a signed-out browser", () => {
   useAppStore.setState({ accounts: [{ Account: "Questrade - TFSA", holdings: [] }] });
@@ -63,5 +86,68 @@ test("signed-out report links lead to Brokerages and Accounts and restore when s
   );
   expect(screen.getByRole("link", { name: /Income Statement/ }).getAttribute("href")).toBe(
     "/incomeStatement"
+  );
+});
+
+test("the floating launcher toggles the existing navigation and Escape restores focus", async () => {
+  useMediaQuery.mockReturnValue(false);
+  render(<Navigation />);
+
+  const launcher = screen.getByRole("button", { name: "Open Menu" });
+  const navigation = screen.getByRole("navigation", { hidden: true });
+  expect(navigation.id).toBe(launcher.getAttribute("aria-controls"));
+  expect(launcher.getAttribute("aria-expanded")).toBe("false");
+  expect(launcher.textContent).toBe("\u203a");
+  expect(navigation.hasAttribute("inert")).toBe(true);
+  expect(screen.queryByRole("navigation")).toBeNull();
+
+  fireEvent.mouseOver(launcher);
+  expect((await screen.findByRole("tooltip")).textContent).toBe("Open Menu");
+  fireEvent.click(launcher);
+  expect(screen.getByRole("navigation", { name: "Main navigation" })).toBe(navigation);
+  expect(navigation.hasAttribute("inert")).toBe(false);
+  expect(launcher.getAttribute("aria-expanded")).toBe("true");
+  expect(launcher.getAttribute("aria-label")).toBe("Close Menu");
+  expect(launcher.textContent).toBe("\u2039");
+  expect(screen.getAllByRole("link")).toHaveLength(navigationRoutes.length);
+  expect(screen.getByRole("tooltip").textContent).toBe("Close Menu");
+
+  fireEvent.click(launcher);
+  expect(navigation.getAttribute("aria-hidden")).toBe("true");
+  fireEvent.click(launcher);
+  const focusLauncher = jest.spyOn(launcher, "focus");
+  const link = screen.getByRole("link", { name: "Brokerages" });
+  link.focus();
+  fireEvent.keyDown(link, { key: "Escape" });
+  expect(navigation.hasAttribute("inert")).toBe(true);
+  expect(focusLauncher).toHaveBeenCalled();
+});
+
+test("following an existing navigation link closes the floating menu", () => {
+  useMediaQuery.mockReturnValue(false);
+  render(<Navigation />);
+  fireEvent.click(screen.getByRole("button", { name: "Open Menu" }));
+  fireEvent.click(screen.getByRole("link", { name: "The Owner's Manual" }));
+  expect(screen.getByRole("button", { name: "Open Menu" }).getAttribute("aria-expanded")).toBe(
+    "false"
+  );
+  expect(screen.queryByRole("navigation")).toBeNull();
+});
+
+test("desktop keeps permanent navigation without a launcher and resets on breakpoint changes", () => {
+  const { rerender } = render(<Navigation />);
+  expect(screen.getByRole("navigation", { name: "Main navigation" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Menu/ })).toBeNull();
+
+  useMediaQuery.mockReturnValue(false);
+  rerender(<Navigation />);
+  expect(screen.getByRole("button", { name: "Open Menu" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Open Menu" }));
+
+  useMediaQuery.mockReturnValue(true);
+  rerender(<Navigation />);
+  expect(screen.queryByRole("button", { name: /Menu/ })).toBeNull();
+  expect(screen.getByRole("navigation", { name: "Main navigation" }).hasAttribute("inert")).toBe(
+    false
   );
 });

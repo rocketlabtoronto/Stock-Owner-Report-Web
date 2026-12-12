@@ -8,6 +8,8 @@ This is the implementation guide for the dashboard's business rules and integrat
 
 Dashboard routes are public. Financial statements show the first five rows for anyone without a subscription, signed in or not. When there are more than five rows, the remaining rows and the pinned totals are blurred, and the report offers **Subscribe**. A signed-in account with a paid, unexpired subscription sees the full report (see [Sign-in and subscriptions](#sign-in-and-subscriptions)).
 
+[Sidenav](../src/ui/Sidenav/index.js) keeps the existing permanent navigation at the theme's `xl` breakpoint (1200px). Below it, a fixed left-edge launcher opens the same navigation and follows its right edge to close it. Enter or Space activates the launcher; Escape closes the menu and returns focus to the launcher. Hidden navigation is inert, and route changes or crossing the desktop breakpoint reset its responsive state. Resizing within the same breakpoint leaves the user's open/closed choice intact. The menu scrolls independently on short screens and respects reduced-motion preferences.
+
 ## Accounts and statements
 
 [AddBrokerageDialog](../src/layouts/brokeragesAndAccounts/AddBrokerageDialog.js) offers SnapTrade or the [CSV template](../public/template.csv). The [CSV parser](../src/services/parseBrokerageCsvService.js) expects account key/value rows, a blank separator, then Symbol, Market, and Quantity holdings columns.

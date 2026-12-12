@@ -18,12 +18,16 @@ export default styled(Drawer)(({ theme, ownerState: { miniSidenav } }) => {
       backgroundImage: "none",
       borderRadius: 0,
       margin: 0,
-      overflow: "hidden",
-      transform: miniSidenav ? `translateX(${pxToRem(-320)})` : "translateX(0)",
+      overflowX: "hidden",
+      overflowY: "auto",
+      width: `min(${pxToRem(284)}, calc(100% - 44px))`,
+      pointerEvents: miniSidenav ? "none" : "auto",
+      transform: miniSidenav ? "translateX(-100%)" : "translateX(0)",
       transition: transitions.create("transform", {
         easing: transitions.easing.sharp,
         duration: transitions.duration.shorter,
       }),
+      "& .MuiListItemText-root": { whiteSpace: "normal" },
       "&::before": {
         content: '""',
         position: "absolute",
@@ -40,6 +44,8 @@ export default styled(Drawer)(({ theme, ownerState: { miniSidenav } }) => {
         marginBottom: "inherit",
         left: "0",
         width: miniSidenav ? pxToRem(96) : 284,
+        pointerEvents: "auto",
+        "& .MuiListItemText-root": { whiteSpace: "nowrap" },
         ...(miniSidenav && { overflowX: "hidden" }),
         transform: "translateX(0)",
         transition: transitions.create(["width", "background-color"], {
@@ -49,6 +55,7 @@ export default styled(Drawer)(({ theme, ownerState: { miniSidenav } }) => {
             : transitions.duration.enteringScreen,
         }),
       },
+      "@media (prefers-reduced-motion: reduce)": { transition: "none" },
     },
   };
 });
