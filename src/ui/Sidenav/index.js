@@ -19,12 +19,17 @@ function Sidenav({ routes }) {
   const isSignedIn = accountStatus === "signedIn";
   const isDesktop = useMediaQuery((theme) => theme.breakpoints.up("xl"));
   const launcherRef = useRef(null);
+  const navigationRef = useRef(null);
   const isHidden = !isDesktop && miniSidenav;
   const launcherLabel = miniSidenav ? "Open Menu" : "Close Menu";
 
   useEffect(() => {
     setMiniSidenav(dispatch, !isDesktop);
   }, [dispatch, isDesktop, pathname]);
+
+  useEffect(() => {
+    if (!miniSidenav) navigationRef.current.scrollTop = 0;
+  }, [miniSidenav, pathname]);
 
   useEffect(() => {
     if (isDesktop || miniSidenav) return undefined;
@@ -82,6 +87,7 @@ function Sidenav({ routes }) {
         variant="permanent"
         ownerState={{ miniSidenav }}
         PaperProps={{
+          ref: navigationRef,
           id: "main-navigation",
           component: "nav",
           "aria-label": "Main navigation",

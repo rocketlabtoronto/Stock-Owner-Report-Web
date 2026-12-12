@@ -123,6 +123,22 @@ test("the floating launcher toggles the existing navigation and Escape restores 
   expect(focusLauncher).toHaveBeenCalled();
 });
 
+test("reopening the floating menu restores its first navigation item", () => {
+  useMediaQuery.mockReturnValue(false);
+  render(<Navigation />);
+
+  const launcher = screen.getByRole("button", { name: "Open Menu" });
+  fireEvent.click(launcher);
+  const navigation = screen.getByRole("navigation", { name: "Main navigation" });
+  navigation.scrollTop = 120;
+  fireEvent.click(screen.getByRole("button", { name: "Close Menu" }));
+  expect(navigation.scrollTop).toBe(120);
+
+  fireEvent.click(screen.getByRole("button", { name: "Open Menu" }));
+  expect(navigation.scrollTop).toBe(0);
+  expect(screen.getByRole("link", { name: "Brokerages" })).toBeTruthy();
+});
+
 test("following an existing navigation link closes the floating menu", () => {
   useMediaQuery.mockReturnValue(false);
   render(<Navigation />);
