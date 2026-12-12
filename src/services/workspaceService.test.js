@@ -1,6 +1,12 @@
 import { supabase } from "../supabaseClient";
-import workspaceService, { applyWorkspaceAccountsToStore, clearUploadedAccounts, getWorkspaceAccountsRevision } from "./workspaceService";
+import workspaceService, {
+  applyWorkspaceAccountsToStore,
+  clearUploadedAccounts,
+  getWorkspaceAccountsRevision,
+  removeWorkspaceAccount,
+} from "./workspaceService";
 import { useAppStore } from "../stores/store";
+import { useReportAccountStore } from "../stores/useReportAccountStore";
 
 jest.mock("../supabaseClient", () => ({
   supabase: { auth: { signInWithOAuth: jest.fn(), signOut: jest.fn() } },
@@ -65,4 +71,18 @@ test("uploaded accounts are replaced, unlink clears them, and stale loads cannot
   expect(useAppStore.getState().accounts.map((item) => item.Account)).toEqual(["Questrade - New"]);
   applyWorkspaceAccountsToStore([], "upload_portfolio");
   expect(useAppStore.getState().accounts).toEqual([]);
+});
+
+test("removing a workspace account refreshes the store with the backend's remaining accounts and their ids", async () => {
+  const kept = { Account: "Questrade - RRSP", holdings: [], accountId: "a2" };
+  useReportAccountStore.getState().selectAccount("Questrade - TFSA");
+  jest.spyOn(workspaceService, "deleteWorkspaceAccount").mockResolvedValue({ accounts: [kept] });
+
+  await removeWorkspaceAccount("workspace-1", "a1");
+
+  expect(workspaceService.deleteWorkspaceAccount).toHaveBeenCalledWith("workspace-1", "a1");
+  expect(useAppStore.getState().accounts.map((item) => item.Account)).toEqual(["Questrade - RRSP"]);
+  expect(useAppStore.getState().accounts[0].workspaceAccountId).toBe("a2");
+  // The deleted account was the selected report tab, so it is cleared.
+  expect(useReportAccountStore.getState().selectedAccountId).toBeNull();
 });

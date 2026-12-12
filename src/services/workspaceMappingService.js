@@ -12,6 +12,7 @@ export const mapWorkspaceAccountsToSpreadsheet = (accounts = []) => ({
       accountRaw,
       bank: inferBankFromName(institutionName),
       holdings: Array.isArray(account?.holdings) ? account.holdings : [],
+      workspaceAccountId: account?.accountId ?? null,
     };
   }),
 });

@@ -39,6 +39,7 @@ export function groupBrokerageAccounts(accounts = [], balances = {}) {
     const equitiesValue = balances[raw] ?? fallbackBalance(holdings);
     const account = {
       id: accountNumber || raw || `brokerage_${index}`,
+      workspaceAccountId: item.workspaceAccountId ?? null,
       brokerageName,
       brokerageLogo: logoFromBank(item.bank),
       accountType: "Account",

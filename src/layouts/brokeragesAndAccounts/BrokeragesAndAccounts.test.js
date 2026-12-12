@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types -- Component mocks only forward test content. */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { useAppStore } from "stores/store";
 import { useAuthStore } from "stores/useAuthStore";
@@ -21,14 +21,26 @@ jest.mock("./ConsentModal", () => () => null);
 jest.mock("./SecurityDataPanel", () => () => null);
 jest.mock("./SecurityDetailsModal", () => () => null);
 jest.mock("./workspace/SignInModal", () => () => null);
-jest.mock("./workspace/UploadPortfolioDialog", () => () => null);
+jest.mock("./workspace/UploadPortfolioDialog", () => ({ open, onClose, onImported }) =>
+  open ? (
+    <div>
+      <button type="button" onClick={onClose}>
+        Mock Upload Cancel
+      </button>
+      <button type="button" onClick={onImported}>
+        Mock Upload Imported
+      </button>
+    </div>
+  ) : null
+);
 
 const connectedAt = "2026-12-01T12:00:00.000Z";
 const signedIn = { isLoading: false, account: { email: "owner@example.com" } };
-const account = (name, source = "brokerage_connection") => ({
+const account = (name, source = "brokerage_connection", workspaceAccountId) => ({
   Account: name,
   bank: "questrade",
   holdings: [{ Symbol: "AAPL", Market: "NASDAQ", Quantity: "10", source }],
+  ...(workspaceAccountId ? { workspaceAccountId } : {}),
 });
 const renderAccounts = () =>
   render(
@@ -165,16 +177,66 @@ test("an in-flight workspace load cannot restore a brokerage after the unlink bu
   expect(screen.getByText("Connect Your Investment Accounts")).toBeTruthy();
 });
 
-test("a failed Unlink Portfolio still shows the error and keeps the cached upload", async () => {
-  const uploaded = account("Uploaded Bank - Savings", "excel_upload");
+test("Manage Portfolio lists uploaded accounts and Add Accounts reaches Upload Portfolio and back", async () => {
+  const uploaded = account("Uploaded Bank - Savings", "excel_upload", "account-1");
   useAppStore.getState().replaceAccounts([uploaded]);
   useWorkspaceStore.setState({
     workspace: { id: "workspace-1", workspace_type: "upload_portfolio" },
   });
-  jest.spyOn(workspaceService, "unlinkUploadPortfolio").mockRejectedValue(new Error("Try again."));
   renderAccounts();
 
-  fireEvent.click(screen.getByRole("button", { name: "Unlink Portfolio" }));
+  fireEvent.click(screen.getByRole("button", { name: "Manage Portfolio" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText("Financial Institution")).toBeTruthy();
+  expect(dialog.getByText("Uploaded Bank")).toBeTruthy();
+  expect(dialog.getByText("Savings")).toBeTruthy();
+
+  // getByText (unlike getByRole) ignores the aria-hidden MUI leaves on the page
+  // while the Manage Portfolio dialog's exit transition is still settling.
+  fireEvent.click(dialog.getByText("+ Add Accounts"));
+  expect(await screen.findByText("Mock Upload Cancel")).toBeTruthy();
+
+  fireEvent.click(screen.getByText("Mock Upload Cancel"));
+  expect(await screen.findByText("Financial Institution")).toBeTruthy();
+});
+
+test("deleting an account from Manage Portfolio removes it and refreshes the store", async () => {
+  const uploaded = account("Uploaded Bank - Savings", "excel_upload", "account-1");
+  useAppStore.getState().replaceAccounts([uploaded]);
+  useWorkspaceStore.setState({
+    workspace: { id: "workspace-1", workspace_type: "upload_portfolio" },
+  });
+  useReportAccountStore.getState().selectAccount(uploaded.Account);
+  jest.spyOn(workspaceService, "deleteWorkspaceAccount").mockResolvedValue({ accounts: [] });
+  renderAccounts();
+
+  fireEvent.click(screen.getByRole("button", { name: "Manage Portfolio" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(
+    screen.getByText(/Are you sure you want to delete your Savings account with Uploaded Bank/)
+  ).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove from Portfolio" }));
+
+  await waitFor(() => expect(useAppStore.getState().accounts).toEqual([]));
+  expect(workspaceService.deleteWorkspaceAccount).toHaveBeenCalledWith("workspace-1", "account-1");
+  expect(useReportAccountStore.getState().selectedAccountId).toBeNull();
+  // Deleting the final account closes the modal and returns to the empty-portfolio page.
+  expect(await screen.findByText("Upload a Portfolio")).toBeTruthy();
+});
+
+test("a failed delete from Manage Portfolio shows the error and keeps the account", async () => {
+  const uploaded = account("Uploaded Bank - Savings", "excel_upload", "account-1");
+  useAppStore.getState().replaceAccounts([uploaded]);
+  useWorkspaceStore.setState({
+    workspace: { id: "workspace-1", workspace_type: "upload_portfolio" },
+  });
+  jest.spyOn(workspaceService, "deleteWorkspaceAccount").mockRejectedValue(new Error("Try again."));
+  renderAccounts();
+
+  fireEvent.click(screen.getByRole("button", { name: "Manage Portfolio" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove from Portfolio" }));
 
   expect((await screen.findByRole("alert")).textContent).toBe("Try again.");
   expect(useAppStore.getState().accounts).toEqual([uploaded]);

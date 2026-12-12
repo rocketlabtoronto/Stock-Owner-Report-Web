@@ -34,11 +34,9 @@ import { SUPPORTED_MARKETS } from "utils/portfolioSchema";
 import { isBrokerageConnectionEnabled } from "utils/appAvailability";
 import SignInModal from "./workspace/SignInModal";
 import UploadPortfolioDialog from "./workspace/UploadPortfolioDialog";
+import ManagePortfolioModal from "./workspace/ManagePortfolioModal";
 import { ACTION_TO_WORKSPACE_TYPE, setPendingWorkspaceAction } from "./workspace/workspaceActions";
-import workspaceService, {
-  clearBrokerageAccounts,
-  clearUploadedAccounts,
-} from "services/workspaceService";
+import { clearBrokerageAccounts } from "services/workspaceService";
 
 const CONSENT_STORAGE_KEY = "brokerage_consent";
 
@@ -57,6 +55,8 @@ export default function BrokeragesAndAccounts() {
   const [snapTradeSuccess, setSnapTradeSuccess] = useState(false);
   const [signInAction, setSignInAction] = useState(null);
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
+  const [uploadFromManage, setUploadFromManage] = useState(false);
+  const [manageModalOpen, setManageModalOpen] = useState(false);
   const [workspaceMessage, setWorkspaceMessage] = useState("");
   const [unlinking, setUnlinking] = useState(false);
   const { balances: calculatedBalances, loading: balancesLoading } = useAccountBalances(accounts);
@@ -100,20 +100,33 @@ export default function BrokeragesAndAccounts() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state, workspace]);
 
+  // Manage Portfolio replaced the old whole-workspace unlink for Upload Portfolio
+  // (see delete-workspace-account); this now only disconnects a brokerage.
   const unlinkPortfolio = async () => {
     setWorkspaceMessage("");
     setUnlinking(true);
     try {
-      if (workspace?.workspace_type === "upload_portfolio") {
-        await workspaceService.unlinkUploadPortfolio(workspace.id);
-        clearUploadedAccounts();
-      } else {
-        clearBrokerageAccounts(brokerageToUnlink?.name);
-      }
+      clearBrokerageAccounts(brokerageToUnlink?.name);
     } catch (error) {
       setWorkspaceMessage(error?.message || "Could not unlink. Please try again.");
     } finally {
       setUnlinking(false);
+    }
+  };
+
+  // "+ Add Accounts" inside Manage Portfolio reuses the existing Upload Portfolio
+  // screen; closing or finishing that upload returns the user to the modal.
+  const openAddAccountsFromManage = () => {
+    setManageModalOpen(false);
+    setUploadFromManage(true);
+    setUploadDialogOpen(true);
+  };
+
+  const closeUploadDialog = () => {
+    setUploadDialogOpen(false);
+    if (uploadFromManage) {
+      setUploadFromManage(false);
+      setManageModalOpen(true);
     }
   };
 
@@ -780,7 +793,11 @@ export default function BrokeragesAndAccounts() {
               >
                 <Button
                   variant="outlined"
-                  onClick={unlinkPortfolio}
+                  onClick={
+                    workspace?.workspace_type === "upload_portfolio"
+                      ? () => setManageModalOpen(true)
+                      : unlinkPortfolio
+                  }
                   disabled={
                     unlinking ||
                     (workspace?.workspace_type === "upload_portfolio"
@@ -808,7 +825,11 @@ export default function BrokeragesAndAccounts() {
                     },
                   }}
                 >
-                  {unlinking ? "Unlinking..." : workspace?.workspace_type === "upload_portfolio" ? "Unlink Portfolio" : "Unlink Brokerage"}
+                  {unlinking
+                    ? "Unlinking..."
+                    : workspace?.workspace_type === "upload_portfolio"
+                    ? "Manage Portfolio"
+                    : "Unlink Brokerage"}
                 </Button>
               </Box>
               {workspaceMessage && (
@@ -853,9 +874,17 @@ export default function BrokeragesAndAccounts() {
       )}
       <UploadPortfolioDialog
         open={uploadDialogOpen}
-        onClose={() => setUploadDialogOpen(false)}
+        onClose={closeUploadDialog}
         workspace={workspace}
-        onImported={() => setUploadDialogOpen(false)}
+        onImported={closeUploadDialog}
+      />
+      <ManagePortfolioModal
+        open={manageModalOpen}
+        onClose={() => setManageModalOpen(false)}
+        onAddAccounts={openAddAccountsFromManage}
+        brokerages={brokerages}
+        balancesLoading={balancesLoading}
+        workspace={workspace}
       />
     </DashboardLayout>
   );

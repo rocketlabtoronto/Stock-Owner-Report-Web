@@ -121,6 +121,49 @@ test("unlink uploaded portfolio authorizes its owner and deletes only that works
   assert.deepEqual(deleted, [["workspace_id", "w1"], ["workspace_id", "w1"]]);
 });
 
+test("delete workspace account authorizes its owner, verifies account ownership, and deletes only that account", async () => {
+  const deleted = [];
+  let workspace = { id: "w1", email: "owner@example.test", workspace_type: "upload_portfolio" };
+  let account = { id: "a1", workspace_id: "w1" };
+  let deleteError = null;
+  const client = {
+    auth: { getUser: async () => ({ data: { user: { id: "u1", email: "owner@example.test" } }, error: null }) },
+    from(table) {
+      if (table === "workspaces") return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: workspace, error: null }) }) }) };
+      assert.equal(table, "workspace_accounts");
+      return {
+        select: (columns) => {
+          if (String(columns).includes("account_name")) return { eq: async () => ({ data: [], error: null }) };
+          return { eq: () => ({ maybeSingle: async () => ({ data: account, error: null }) }) };
+        },
+        delete: () => ({ eq: async (column, value) => {
+          deleted.push([column, value]);
+          return { error: deleteError };
+        } }),
+      };
+    },
+  };
+  const handler = loadEndpoint("delete-workspace-account", { createClient: () => client });
+  const call = (body = { workspaceId: "w1", accountId: "a1" }, token = "token") =>
+    handler(request("POST", body, { authorization: `Bearer ${token}` }));
+  assert.equal((await handler(request("POST", { workspaceId: "w1", accountId: "a1" }))).status, 401);
+  workspace = { ...workspace, email: "other@example.test" };
+  assert.equal((await call()).status, 403);
+  workspace = { ...workspace, email: "owner@example.test", workspace_type: "connect_brokerage" };
+  assert.equal((await call()).status, 400);
+  assert.deepEqual(deleted, []);
+  workspace.workspace_type = "upload_portfolio";
+  account = { id: "a1", workspace_id: "other-workspace" };
+  assert.equal((await call()).status, 404);
+  assert.deepEqual(deleted, []);
+  account = { id: "a1", workspace_id: "w1" };
+  deleteError = { message: "failed" };
+  assert.equal((await call()).status, 500);
+  deleteError = null;
+  assert.equal((await call()).status, 200);
+  assert.deepEqual(deleted, [["id", "a1"], ["id", "a1"]]);
+});
+
 test("upload validation reads US tickers as anon and reports lookup failures", async () => {
   const keys = [];
   let lookupError = null;

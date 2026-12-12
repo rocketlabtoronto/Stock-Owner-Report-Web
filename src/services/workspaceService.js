@@ -123,6 +123,10 @@ const workspaceService = {
     return callFunction("unlink-upload-portfolio", { body: { workspaceId } });
   },
 
+  deleteWorkspaceAccount(workspaceId, accountId) {
+    return callFunction("delete-workspace-account", { body: { workspaceId, accountId } });
+  },
+
   getWorkspaceHoldings(workspaceId) {
     return callFunction("get-workspace-holdings", { method: "GET", params: { workspaceId } });
   },
@@ -168,7 +172,10 @@ export function applyWorkspaceAccountsToStore(accounts, workspaceType, expectedR
   if (expectedRevision !== accountsRevision) return;
   if (!Array.isArray(accounts)) throw new Error("Workspace accounts could not be loaded.");
   const mapped = mapWorkspaceAccountsToSpreadsheet(accounts).mappedItems.map((item) => ({
-    Account: item.accountRaw, bank: item.bank, holdings: item.holdings,
+    Account: item.accountRaw,
+    bank: item.bank,
+    holdings: item.holdings,
+    workspaceAccountId: item.workspaceAccountId,
   }));
   const { upsertAccount, replaceAccounts } = useAppStore.getState();
   if (workspaceType === "upload_portfolio") {
@@ -177,6 +184,22 @@ export function applyWorkspaceAccountsToStore(accounts, workspaceType, expectedR
   } else {
     mapped.forEach(upsertAccount);
   }
+}
+
+// Deletes one account (Manage Portfolio) and refreshes the store with the
+// workspace's remaining accounts, clearing the report tab selection if its
+// account was the one removed (mirrors clearBrokerageAccounts above).
+export async function removeWorkspaceAccount(workspaceId, accountId) {
+  const result = await workspaceService.deleteWorkspaceAccount(workspaceId, accountId);
+  applyWorkspaceAccountsToStore(result.accounts, "upload_portfolio");
+
+  const { accounts } = useAppStore.getState();
+  const { selectedAccountId, selectAccount } = useReportAccountStore.getState();
+  if (selectedAccountId && !accounts.some((account) => account.Account === selectedAccountId)) {
+    selectAccount(null);
+  }
+
+  return result;
 }
 
 export default workspaceService;

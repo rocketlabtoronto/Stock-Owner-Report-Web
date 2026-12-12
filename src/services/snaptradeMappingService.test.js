@@ -11,7 +11,8 @@ test("an Excel-uploaded account maps to the same schema and bank identifier as a
   const [connected] = mapSnapTradeAccountsToSpreadsheet([
     { id: "a1", details: { institution_name: "TD Direct Investing", number: "Personal RRSP" } },
   ]).mappedItems;
-  expect(uploaded).toEqual({ ...connected, holdings });
+  // Workspace accounts additionally carry the backend account id, used by Manage Portfolio.
+  expect(uploaded).toEqual({ ...connected, holdings, workspaceAccountId: null });
   expect(uploaded.bank).toBe("TD");
   expect(mapWorkspaceAccountsToSpreadsheet(null).mappedItems).toEqual([]);
 });
