@@ -6,6 +6,7 @@ const createReport = (title, fields, explanation, fontSize) => ({
   columns: [...HOLDING_COLUMNS, ...Object.keys(fields)].map((name) => ({
     name,
     align: name === "Company" ? "left" : "right",
+    historyTag: name === "Ownership Share" ? "SharesOutstanding" : fields[name],
   })),
   subtitle: `Proportionate share of each company’s ${title.toLowerCase()} from your holdings.`,
   explanation,

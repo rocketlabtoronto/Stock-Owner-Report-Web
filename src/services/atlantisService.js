@@ -57,8 +57,8 @@ function writeCache(key, statements) {
   }
 }
 
-async function requestStatements(issuer, period) {
-  const query = `ticker=${encodeURIComponent(issuer)}&period=${encodeURIComponent(period)}`;
+async function requestStatements(issuer, period, history) {
+  const query = `ticker=${encodeURIComponent(issuer)}&period=${encodeURIComponent(period)}${history ? "&history=1" : ""}`;
   const response = await fetch(`${SUPABASE_URL}/functions/v1/atlantis-financials?${query}`, {
     method: "GET",
     headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
@@ -69,9 +69,9 @@ async function requestStatements(issuer, period) {
 }
 
 // Returns the Atlantis answer for one issuer and reporting period, from the cache when present.
-export function getTsxStatements(ticker, period = REPORTING_PERIOD) {
+export function getTsxStatements(ticker, period = REPORTING_PERIOD, history = false) {
   const issuer = issuerOf(ticker);
-  const key = atlantisCacheKey(issuer, period);
+  const key = atlantisCacheKey(issuer, period) + (history ? ":history" : "");
   const cached = readCache(key);
   if (cached) return Promise.resolve(cached);
 
@@ -79,8 +79,11 @@ export function getTsxStatements(ticker, period = REPORTING_PERIOD) {
   if (!pendingRequests.has(key)) {
     pendingRequests.set(
       key,
-      requestStatements(issuer, period)
+      requestStatements(issuer, period, history)
         .then((statements) => {
+          if (history && statements.available && !Array.isArray(statements.periods)) {
+            throw new Error("Atlantis did not return historical periods.");
+          }
           writeCache(key, statements);
           return statements;
         })
@@ -125,6 +128,16 @@ export function toCompanyFinancials(statements) {
 }
 
 const atlantisService = {
+  async getFinancialHistory({ ticker, tag }) {
+    const history = await getTsxStatements(ticker, REPORTING_PERIOD, true);
+    if (!history.available) return [];
+    return history.periods.map((period) => ({
+      fy_end_date: period.periodEnd,
+      unit: period.currency,
+      value: toCompanyFinancials({ ...period, available: true }).financials
+        .find((line) => line.tag === tag)?.value ?? null,
+    }));
+  },
   async getFinancials({ ticker }) {
     return toCompanyFinancials(await getTsxStatements(ticker));
   },

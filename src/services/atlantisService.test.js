@@ -79,6 +79,22 @@ test("a failed request is not cached, and an issuer Atlantis does not cover is r
   expect(fetchMock).toHaveBeenCalledTimes(3);
 });
 
+test("history is fetched only on demand and shares use each period's own cap and price", async () => {
+  const service = loadServiceAfterPageLoad().default;
+  await service.getFinancials({ ticker: "RY" });
+  fetchMock.mockImplementationOnce(() => respondWith({ available: true, periods: [
+    { periodEnd: "2024-10-31", currency: "CAD", values: { market_cap: 500, share_price: 10, net_income: -100 } },
+    { periodEnd: "2025-10-31", currency: "CAD", values: { market_cap: 2000, share_price: null, net_income: 0 } },
+  ] }));
+  const shares = await service.getFinancialHistory({ ticker: "RY.TO", tag: "SharesOutstanding" });
+  const income = await service.getFinancialHistory({ ticker: "RY", tag: "NetIncome" });
+  expect(shares.map((point) => point.value)).toEqual([50, null]);
+  expect(income.map((point) => point.value)).toEqual([-100, 0]);
+  expect(fetchMock.mock.calls.map(([url]) => url.split("?")[1])).toEqual([
+    "ticker=RY&period=annual", "ticker=RY&period=annual&history=1",
+  ]);
+});
+
 test("maps statement lines to report tags and derives shares outstanding from market cap and price", () => {
   const { toCompanyFinancials } = loadServiceAfterPageLoad();
   const { financials, currency, companyName } = toCompanyFinancials(statements());

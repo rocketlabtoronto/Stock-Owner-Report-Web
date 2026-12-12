@@ -22,6 +22,8 @@ import InsertChartOutlined from "@mui/icons-material/InsertChartOutlined";
 import "ag-grid-community/styles/ag-theme-alpine.css";
 import { ModuleRegistry, AllCommunityModule } from "ag-grid-community";
 import ReportEmptyState from "./ReportEmptyState";
+import FinancialHistoryDialog from "./FinancialHistoryDialog";
+import { historyTitle } from "./financialHistory";
 import {
   HOLDING_COLUMNS,
   UNAVAILABLE,
@@ -45,6 +47,10 @@ const agGridOverrides = {
   "& .sor-row-unavailable .ag-cell": { background: "#fafbfc", color: "#6b7280" },
   "& .ag-cell.sor-unavailable": { color: "#a3abb8" },
   "& .sor-row-preview-blurred": { filter: "blur(6px)", userSelect: "none" },
+  "& .ag-row:not(.sor-row-preview-blurred) .sor-history-cell:is(:hover, :focus-visible)": {
+    backgroundColor: "#e1efff",
+    cursor: "pointer",
+  },
 };
 
 const PREVIEW_ROW_LIMIT = 5;
@@ -275,6 +281,7 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
   const [draftQuantity, setDraftQuantity] = useState("");
   const [editError, setEditError] = useState("");
   const [fontRevision, setFontRevision] = useState(0);
+  const [history, setHistory] = useState(null);
   useEffect(() => {
     const fonts = document.fonts;
     if (!fonts) return undefined;
@@ -369,6 +376,19 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
   useEffect(() => {
     scheduleResize();
   }, [measuredWidths, scheduleResize]);
+  const canShowHistory = useCallback((params, tag) => Boolean(
+    tag && params.data?.__holding?.ticker && params.data.__holding.dataExchange &&
+    !params.node?.rowPinned && params.value != null && params.value !== UNAVAILABLE &&
+    params.value !== "" && !(shouldBlurRows && params.node.rowIndex >= PREVIEW_ROW_LIMIT)
+  ), [shouldBlurRows]);
+  const showHistory = useCallback((params, col) => {
+    if (!canShowHistory(params, col.historyTag)) return;
+    const { ticker, dataExchange: exchange } = params.data.__holding;
+    setHistory({
+      ticker, exchange, company: params.data.Company,
+      tag: col.historyTag, title: historyTitle(col.historyTag, col.name),
+    });
+  }, [canShowHistory]);
   const columnDefs = useMemo(
     () => orderedColumns.map((col) => ({
       headerName: col.name,
@@ -395,12 +415,29 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
         : {}),
       ...(BANK_EXPLANATIONS[col.name] ? { cellRenderer: ExplainedAmountCellRenderer } : {}),
       valueFormatter: (params) => (params.value === UNAVAILABLE ? DASH : params.value ?? ""),
-      cellClassRules: { "sor-unavailable": (params) => params.value === UNAVAILABLE },
+      cellClassRules: {
+        "sor-unavailable": (params) => params.value === UNAVAILABLE,
+        "sor-history-cell": (params) => canShowHistory(params, col.historyTag),
+      },
+      ...(col.historyTag ? {
+        onCellClicked: (params) => showHistory(params, col),
+        suppressKeyboardEvent: (params) => {
+          if (!["Enter", " "].includes(params.event.key)) return false;
+          const cell = { ...params, value: params.data?.[col.name] };
+          if (!canShowHistory(cell, col.historyTag)) return false;
+          params.event.preventDefault();
+          showHistory(cell, col);
+          return true;
+        },
+      } : {}),
       tooltipValueGetter: (params) => {
         if (params.value == null) return "";
         if (params.node?.rowPinned) {
           if (shouldBlurRows) return "";
           return params.value === UNAVAILABLE ? "No amounts to total" : String(params.value);
+        }
+        if (canShowHistory(params, col.historyTag)) {
+          return `${params.value} - View ${historyTitle(col.historyTag, col.name)} history`;
         }
         // The bubble explains this cell; a second, native tooltip would repeat it.
         if (bankExplanationFor(col.name, params.data, params.value)) return "";
@@ -426,7 +463,7 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
         return { fontSize: 11.5 };
       },
     })),
-    [orderedColumns, moneyColumnNames, unavailableRows, holdingsOnly, measuredWidths, shouldBlurRows]
+    [orderedColumns, moneyColumnNames, unavailableRows, holdingsOnly, measuredWidths, shouldBlurRows, canShowHistory, showHistory]
   );
 
   const rowClassRules = useMemo(
@@ -513,6 +550,7 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
   // A pending edit belongs to the rows it was started on; drop it when the report changes.
   useEffect(() => {
     setEditingHoldingId(null);
+    setHistory(null);
   }, [rows]);
 
   // One total row per currency, so Canadian and U.S. dollar amounts are never added together.
@@ -779,6 +817,7 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
           {currencyNote}
         </Typography>
       )}
+      {history && <FinancialHistoryDialog selection={history} onClose={() => setHistory(null)} />}
     </Box>
   );
 }

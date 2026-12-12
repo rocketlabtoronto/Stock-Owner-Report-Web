@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createStructuredLogger } from "../_shared/logging.ts";
 import { createCorsHeaders, createJsonResponder, parseAllowedOrigins } from "../_shared/http.ts";
 
-// Business purpose: fetch one TSX issuer's latest annual financial statements from Atlantis
+// Business purpose: fetch one TSX issuer's annual financial statements from Atlantis
 // Data Solutions for the Balance Sheet and Income Statement reports. The Atlantis API key
 // stays here. Nothing is read from or written to the database; the browser caches the result.
 const ATLANTIS_BASE_URL = "https://atlantisdatasolutions.com/v1/ca/company";
@@ -59,14 +59,6 @@ type AtlantisPeriod = {
   currency?: string;
   values?: Record<string, unknown>;
 };
-
-function latestAnnualPeriod(periods: AtlantisPeriod[]): AtlantisPeriod | null {
-  return (
-    periods
-      .filter((period) => period?.period_type === SUPPORTED_PERIOD && period.period_end)
-      .sort((a, b) => String(b.period_end).localeCompare(String(a.period_end)))[0] ?? null
-  );
-}
 
 const toNumberOrNull = (value: unknown): number | null =>
   typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -158,15 +150,21 @@ serve(async (req: Request) => {
     return json(200, notCovered);
   }
 
-  const latest = latestAnnualPeriod(Array.isArray(body.periods) ? body.periods : []);
+  const annual = (Array.isArray(body.periods) ? body.periods : [])
+    .filter((entry) => entry?.period_type === SUPPORTED_PERIOD && entry.period_end)
+    .sort((a, b) => String(a.period_end).localeCompare(String(b.period_end)));
+  const latest = annual[annual.length - 1];
   if (!latest) {
     logger.info("S5", "Atlantis has no annual period for this issuer", { ticker });
     return json(200, { ...notCovered, reason: "no_annual_period" });
   }
 
-  const values = Object.fromEntries(
-    VALUE_KEYS.map((key) => [key, toNumberOrNull(latest.values?.[key])])
-  );
+  const statement = (entry: AtlantisPeriod) => ({
+    currency: entry.currency ?? body.currency ?? null,
+    fiscalYear: entry.fiscal_year ?? null,
+    periodEnd: entry.period_end,
+    values: Object.fromEntries(VALUE_KEYS.map((key) => [key, toNumberOrNull(entry.values?.[key])])),
+  });
 
   logger.info("S6", "Returned Atlantis financial statements", {
     ticker,
@@ -178,10 +176,9 @@ serve(async (req: Request) => {
     ticker,
     period,
     name: body.name ?? null,
-    currency: latest.currency ?? body.currency ?? null,
-    fiscalYear: latest.fiscal_year ?? null,
-    periodEnd: latest.period_end,
-    values,
+    ...(url.searchParams.get("history") === "1"
+      ? { periods: annual.map(statement) }
+      : statement(latest)),
     source: "Atlantis Data Solutions",
   });
 });

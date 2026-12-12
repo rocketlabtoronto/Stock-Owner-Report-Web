@@ -48,10 +48,22 @@ const fetchJson = async (url, config, errorPrefix) => {
 const supabaseService = {
   async getFinancials(filter = {}) {
     return fetchJson(
-      `${SUPABASE_URL}/rest/v1/financials${buildFilterQuery(filter)}`,
+      `${SUPABASE_URL}/rest/v1/latest_financials${buildFilterQuery(filter)}`,
       { method: "GET", headers },
       "Supabase error"
     );
+  },
+
+  async getFinancialHistory({ ticker, exchange, tag }, signal) {
+    const filter = buildFilterQuery({ ticker, exchange, tag });
+    const url = `${SUPABASE_URL}/rest/v1/financials${filter}&select=fy_end_date,value::text,unit&fy_end_date=not.is.null&order=fy_end_date.asc,id.desc`;
+    const rows = [];
+    const limit = 500;
+    for (let offset = 0; ; offset += limit) {
+      const page = await fetchJson(`${url}&limit=${limit}&offset=${offset}`, { headers, signal }, "Supabase history error");
+      rows.push(...page);
+      if (page.length < limit) return rows;
+    }
   },
 
   async getStockPrices({ symbol, exchange }) {

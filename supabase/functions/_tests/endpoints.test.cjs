@@ -874,6 +874,23 @@ test("atlantis-financials returns the latest annual statements and keeps the API
   assert.equal("pe_ratio" in body.values, false);
 });
 
+test("atlantis-financials history returns every annual period with its own currency and missing values", async () => {
+  const { fetch } = fakeAtlantis([{ body: {
+    name: "Example", currency: "CAD",
+    periods: [
+      { period_type: "annual", period_end: "2025-12-31", currency: "USD", values: { net_income: 0 } },
+      { period_type: "interim", period_end: "2025-06-30", values: { revenue: 50 } },
+      { period_type: "annual", period_end: "2016-12-31", values: { net_income: -12 } },
+    ],
+  } }]);
+  const handler = loadEndpoint("atlantis-financials", { fetch });
+  const response = await handler(atlantisRequest("?ticker=RY&history=1"));
+  const { periods } = await response.json();
+  assert.deepEqual(periods.map((p) => [p.periodEnd, p.currency, p.values.net_income, p.values.gross_profit]), [
+    ["2016-12-31", "CAD", -12, null], ["2025-12-31", "USD", 0, null],
+  ]);
+});
+
 test("atlantis-financials resolves class shares and aliased issuers, and reports gaps without failing", async () => {
   const { fetch, calls } = fakeAtlantis([
     { status: 404, body: { error: "not found" } },

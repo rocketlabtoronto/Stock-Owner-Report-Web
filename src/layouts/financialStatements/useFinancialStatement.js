@@ -4,6 +4,7 @@ import { useReportAccountStore } from "stores/useReportAccountStore";
 import supabaseService from "services/supabaseService";
 import atlantisService from "services/atlantisService";
 import { logoFromBank } from "utils/brokerageLogos";
+import { dataExchangeOf } from "utils/portfolioSchema";
 import {
   getAccountHoldings,
   getDefaultAccount,
@@ -28,6 +29,8 @@ function buildHoldingMeta(allAccounts, holding) {
     accountName: owningAccount?.accountNumber || "",
     financialInstitution: owningAccount?.brokerageName || "",
     exchange: holding?.Market || "",
+    ticker: String(holding?.Symbol || "").trim(),
+    dataExchange: dataExchangeOf(holding),
     companyLogo: holding?.companyLogo || "",
   };
 }
