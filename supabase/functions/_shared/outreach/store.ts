@@ -26,7 +26,7 @@ export function postgrest(env: (key: string) => string, request: typeof fetch): 
 }
 
 function split(state: State) {
-  const { contacts, candidates, mail, ...rest } = state;
+  const { contacts, candidates, consents: _consents, mail, ...rest } = state;
   const { ledger = {}, ...metadata } = mail;
   return { config: { ...rest, mail: metadata }, records: { contacts, candidates, ledger } };
 }
@@ -55,12 +55,14 @@ export function postgresStore(rpc: Rpc, initial: () => State, lease: string | nu
     const data = (await rpc("read", { p_known: known?.revision ?? -1 })) as {
       revision: number;
       config: Partial<State>;
+      consents: State["consents"];
       records: Pick<State, "contacts" | "candidates"> & { ledger: State["mail"] };
     } | null;
     if (!data && known) return known;
     if (!data) throw new Error("Missing outreach state");
     const state = Object.assign(initial(), data.config);
     state.contacts = data.records?.contacts ?? {};
+    state.consents = data.consents ?? [];
     state.candidates = data.records?.candidates ?? {};
     state.mail.ledger = data.records?.ledger ?? {};
     const current = { revision: Number(data.revision), state };

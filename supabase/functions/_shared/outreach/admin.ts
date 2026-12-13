@@ -46,6 +46,7 @@ export function initialState(): State {
     schedules,
     templates,
     contacts: {},
+    consents: [],
     mail: { ledger: {} },
     ...researchDefaults(),
   };
@@ -158,30 +159,10 @@ function updateContact(ctx: Context, s: State, b: Body) {
       )
         throw new InputError("Suppression cannot be removed by resuming.");
       c.paused = false;
-      s.mail.allowOtherBasis = ctx.env("OUTREACH_ALLOW_OTHER_BASIS") === "true";
       // Never clear an automatic hold, change history or reset a completed sequence.
       const view = contactView(s, c, now);
       if (view.reason) throw new InputError("Cannot resume. " + view.reason);
       label = "Resumed by administrator";
-      break;
-    }
-    case "basis": {
-      if (
-        !["express", "implied"].includes(b.basis) &&
-        !(b.basis === "other" && ctx.env("OUTREACH_ALLOW_OTHER_BASIS") === "true")
-      )
-        throw new InputError("Select a permitted basis. Other bases require server approval.");
-      if (typeof b.evidence !== "string" || !b.evidence.trim() || b.evidence.length > 3000)
-        throw new InputError("Record supporting evidence in up to 3,000 characters.");
-      if (
-        (b.basis === "implied" || b.expiresAt) &&
-        (typeof b.expiresAt !== "string" || !(Date.parse(b.expiresAt) > now.getTime()))
-      )
-        throw new InputError("Choose a future expiration date for this basis.");
-      c.basis = b.basis;
-      c.evidence = b.evidence.trim();
-      c.expiresAt = b.expiresAt ? new Date(b.expiresAt).toISOString() : null;
-      label = "Basis recorded: " + c.basis;
       break;
     }
     default:
@@ -245,7 +226,6 @@ export async function adminAction(ctx: Context, b: Body) {
           const schedule = s.schedules[group];
           if (group === "out_of_scope" || schedule.enabled || b.approve !== true)
             throw new InputError("Select a paused sending group and confirm approval.");
-          s.mail.allowOtherBasis = ctx.env("OUTREACH_ALLOW_OTHER_BASIS") === "true";
           const plan = launchPlan(ctx, s, group, now);
           if (plan.blockers.length) throw new InputError(plan.blockers.join(" "));
           if (b.review !== plan.review)
@@ -283,7 +263,6 @@ export async function adminAction(ctx: Context, b: Body) {
     return { ok: true };
   }
   const s = await ctx.store.read();
-  s.mail.allowOtherBasis = ctx.env("OUTREACH_ALLOW_OTHER_BASIS") === "true";
   switch (b.action) {
     case "dashboard": {
       const { paused, fallback, schedules, templates } = s;

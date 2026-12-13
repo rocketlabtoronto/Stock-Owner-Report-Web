@@ -245,28 +245,14 @@ test("wait link focuses its correct control and requires a preview before changi
     })
   );
 });
-test("contact drawer requires evidence and an expiry for an implied basis", async () => {
+test("contact drawer shows read-only consent from the server", async () => {
   await open();
   tab("Contacts");
   fireEvent.click(await screen.findByText("Sam Lee"));
   const drawer = within(await screen.findByRole("dialog"));
-  fireEvent.change(drawer.getByLabelText("Basis"), { target: { value: "implied" } });
-  fireEvent.change(drawer.getByLabelText("Evidence"), { target: { value: "Documented example" } });
-  expect(drawer.getByRole("button", { name: "Save basis" }).disabled).toBe(true);
-  fireEvent.change(drawer.getByLabelText(/Expires at start/), { target: { value: "2030-01-09" } });
-  fireEvent.click(drawer.getByRole("button", { name: "Save basis" }));
-  await waitFor(() =>
-    expect(adminService.outreach).toHaveBeenCalledWith(
-      "session",
-      "updateContact",
-      expect.objectContaining({
-        operation: "basis",
-        basis: "implied",
-        id: "5",
-        expiresAt: "2030-01-09T00:00:00.000Z",
-      })
-    )
-  );
+  expect(drawer.getByText("No valid consent on file")).toBeTruthy();
+  expect(drawer.queryByRole("switch")).toBeNull();
+  expect(drawer.queryByRole("button", { name: "Save basis" })).toBeNull();
 });
 test("shows local runner status and continuous target without starting research", async () => {
   await open();

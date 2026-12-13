@@ -14,7 +14,7 @@ Open **/admin → Open outreach**. The operator signs in with the existing admin
 
 Runs repeat every 24 hours. The first follow-up waits five local calendar days and the second waits seven more. Missing first names use “there”. These presets are editable in **Scheduling**. Dashboard quotas apply per group to new introductions only. Due follow-ups do not count against them. Out of Scope stays empty and cannot send.
 
-1. Open **Before sending** under the group selector. The projection assumes approval of the saved sequence. A valid email address, matching send history and a documented outreach basis are separate checks. A positive verification flag is not required; known bounces and opt-outs remain blocked. Open **Contacts** to review holds. Record evidence only where applicable and confirm history in HubSpot. A blank count is unknown.
+1. Open **Before sending** under the group selector. The projection assumes approval of the saved sequence. A valid email address, matching send history and express consent on file are separate checks. A positive verification flag is not required; known bounces and opt-outs remain blocked. Open **Contacts** to review holds. For consent, a trusted database operator records the recipient’s normalized email, outreach group, actual opt-in time, and proof reference in DEV table `public.c`. Record withdrawals on the latest grant; the read-only Contacts status and eligibility share these records. Prior contact notes are not migrated as consent. Confirm send history in HubSpot. A blank count is unknown.
 2. Edit any stage, **Save draft** and **Preview email**. If an already published stage has pending edits, publish that revision separately before restarting. The usual manual publication and scheduling controls are still available.
 3. After the server and contact checks pass, **Start Talks** opens a review of all active stages. **Approve and schedule** publishes missing stages and enables only that group in one transaction. No immediate message is submitted. The worker checks current eligibility at every run. If a review becomes stale, refresh and check it again. Switch the group off to pause it independently of research.
 
@@ -53,7 +53,6 @@ All switches below are off unless set to the exact string `true`. **Pause all** 
 | `OUTREACH_RESEARCH_ENABLED` | Discovery jobs, independent of delivery |
 | `OUTREACH_PAID_ENABLED` | Metered drafting and hosted discovery with configured prices, key and budgets |
 | `OUTREACH_LOCAL_ENABLED` | Research-only claims from the trusted owner computer |
-| `OUTREACH_ALLOW_OTHER_BASIS` | An additional basis permitted by a separately reviewed policy |
 
 Dry run describes **mail**. Leave all switches off for zero-cost review. Previews never call paid services. Discovery and drafting share UTC daily and monthly USD limits. Paid enrichment is unavailable, with an effective limit of zero. No automatic provider fallback, purchases or recharges. Every import requires human approval.
 

@@ -1,6 +1,6 @@
 import { parseAllowedOrigins } from "../http.ts";
 import { repliesCurrent } from "./graph.ts";
-import { previewRun } from "./mail.ts";
+import { contactViews, previewRun } from "./mail.ts";
 import { identity, unsubscribeBase, unsubscribeOrigin, validateCopy } from "./message.ts";
 import { InputError, type Context, type Group, type State } from "./types.ts";
 
@@ -70,7 +70,7 @@ export function launchPlan(ctx: Context, s: State, group: Group, now: Date) {
     },
   };
   const preview = previewRun(projected, group, now);
-  const contacts = Object.values(s.contacts).filter((c) => !c.archived && c.group === group);
+  const contacts = contactViews(s, now).filter((c) => !c.archived && c.group === group);
   const selected = preview.recipients.filter((r) => !r.reason);
   const expected = selected.length;
   if (!expected) {
@@ -79,7 +79,7 @@ export function launchPlan(ctx: Context, s: State, group: Group, now: Date) {
       blockers.push("Review the group’s daily introduction quota in Scheduling.");
     else
       blockers.push(
-        "Review Contacts for a valid email address, matching send history and a documented outreach basis."
+        "Review Contacts for a valid email address, matching send history and valid consent on file."
       );
   }
   // Compare reviewed values inside the transaction. A background sync can change the
@@ -106,6 +106,6 @@ export function launchPlan(ctx: Context, s: State, group: Group, now: Date) {
     next: preview.runs[0],
     total: contacts.length,
     first: contacts.filter((c) => c.sendcount === 0).length,
-    documented: contacts.filter((c) => !!c.basis && !!c.evidence?.trim()).length,
+    documented: contacts.filter((c) => c.consentOnFile).length,
   };
 }

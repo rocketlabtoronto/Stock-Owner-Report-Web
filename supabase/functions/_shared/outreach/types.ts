@@ -37,6 +37,7 @@ export type State = {
   schedules: Record<Group, Schedule>;
   templates: Record<Group, Template[]>;
   contacts: Record<string, Contact>;
+  consents: { email: string; group: string; grantedAt: string; withdrawnAt: string | null }[];
   mail: Data;
   research: Data;
   agents: Data;

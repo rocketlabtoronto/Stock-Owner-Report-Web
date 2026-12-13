@@ -112,6 +112,7 @@ function harness() {
         ? [{ group: "talks", accepted: true, at: "2026-02-24T15:00:00Z", stage: 1 }]
         : [],
     };
+    state.consents.push({ email: address(i), group: "talks", grantedAt: "2026-02-20T15:00:00Z", withdrawnAt: null });
     return row;
   }
   const ctx = {
@@ -231,14 +232,19 @@ test("Talks demo: sourced business contact, review, CRM, permission, preview, ac
   assert.equal(state.contacts[1].verification, "unverified");
   remote[1].properties.sor_contact_verification = "verified";
   await h.ready();
-  assert.match(contactView(state, state.contacts[1], h.now()).reason, /basis/);
-  await adminAction(ctx, {
-    action: "updateContact",
-    operation: "basis",
-    basis: "express",
-    id: "1",
-    evidence: "Recorded opt-in",
-  });
+  assert.match(contactView(state, state.contacts[1], h.now()).reason, /consent/);
+  const consent = { email: address(1), group: "talks", grantedAt: "2026-02-20T15:00:00Z", withdrawnAt: null };
+  for (const invalid of [
+    { ...consent, group: "ria" },
+    { ...consent, grantedAt: "2026-03-03T15:00:00Z" },
+    { ...consent, withdrawnAt: "2026-02-21T15:00:00Z" },
+  ]) {
+    state.consents = [invalid];
+    assert.equal(contactView(state, state.contacts[1], h.now()).consentOnFile, false);
+    assert.match(contactView(state, state.contacts[1], h.now()).reason, /consent/);
+  }
+  state.consents = [consent];
+  assert.equal(contactView(state, state.contacts[1], h.now()).consentOnFile, true);
   const copy = state.templates.talks[0].published;
   const preview = await adminAction(ctx, { action: "preview", contactId: "1", ...copy });
   assert.match(preview.subject, /Alex/);
@@ -417,7 +423,7 @@ for (const condition of [
   "stale inbox",
   "duplicate",
   "opt-out",
-  "expired basis",
+  "withdrawn consent",
 ]) {
   test("block immediately before Graph when " + condition, async () => {
     const h = harness();
@@ -437,7 +443,7 @@ for (const condition of [
         h.state.contacts[2].email = address(1).toUpperCase();
       }
       if (condition === "opt-out") p.hs_email_optout = "true";
-      if (condition === "expired basis") c.expiresAt = "2020-01-01";
+      if (condition === "withdrawn consent") h.state.consents[0].withdrawnAt = h.now().toISOString();
     };
     await h.tick("mail");
     assert.equal(h.sent.length, 0);
@@ -554,6 +560,7 @@ test("groups have independent dashboard introduction quotas in previews", () => 
   h.add(1);
   h.add(2);
   h.state.contacts["2"].group = "ria";
+  h.state.consents[1].group = "ria";
   Object.assign(h.state.schedules.talks, { limit: 1 });
   Object.assign(h.state.schedules.ria, { enabled: true, limit: 1 });
   h.state.templates.ria = structuredClone(h.state.templates.talks);
@@ -566,6 +573,7 @@ test("a later due RIA follow-up never preempts an earlier Talks introduction", a
   h.add(1);
   h.add(2, true).properties.sor_outreach_group = "ria";
   h.state.contacts[2].group = "ria";
+  h.state.consents[1].group = "ria";
   h.state.contacts[2].history[0].group = "ria";
   h.state.schedules.talks.limit = 1;
   Object.assign(h.state.schedules.ria, { enabled: true, limit: 0 });

@@ -61,9 +61,6 @@ const contactStatus = (c) => (c.suppressed ? "Suppressed" : c.paused ? "Paused" 
 
 function ContactDetail({ contact, close, refresh }) {
   const { save, busy, notice } = useOutreach();
-  const [basis, setBasis] = useState(contact.basis || "");
-  const [evidence, setEvidence] = useState(contact.evidence || "");
-  const [expiry, setExpiry] = useState(contact.expiresAt?.slice(0, 10) || "");
   const c = contact;
   async function update(operation) {
     if (
@@ -75,15 +72,7 @@ function ContactDetail({ contact, close, refresh }) {
       )
     )
       return;
-    const details =
-      operation === "basis"
-        ? {
-            basis,
-            evidence,
-            expiresAt: expiry ? new Date(expiry + "T00:00:00Z").toISOString() : null,
-          }
-        : {};
-    const ok = await save("updateContact", { id: c.id, operation, ...details }, "Contact updated.");
+    const ok = await save("updateContact", { id: c.id, operation }, "Contact updated.");
     if (ok) {
       refresh();
       close();
@@ -169,40 +158,10 @@ function ContactDetail({ contact, close, refresh }) {
         )}
       </Box>
       <Typography variant="subtitle1" component="h4" my={1}>
-        Basis for outreach
+        Outreach consent
       </Typography>
-      <Hint>
-        A public address alone is insufficient. Record permission and its supporting evidence.
-        Resuming cannot override suppression or missing history.
-      </Hint>
-      <Box sx={{ display: "grid", gap: 2.5, my: 2.5 }}>
-        <Field
-          label="Basis"
-          value={basis}
-          onChange={setBasis}
-          options={{
-            "": "Select basis",
-            express: "Express consent",
-            implied: "Implied consent",
-            other: "Other permitted basis (if enabled)",
-          }}
-        />
-        <Field label="Evidence" multiline minRows={3} value={evidence} onChange={setEvidence} />
-        <Field
-          label="Expires at start of date (UTC)"
-          type="date"
-          value={expiry}
-          onChange={setExpiry}
-          required={basis === "implied"}
-        />
-        <Button
-          variant="contained"
-          disabled={busy || !basis || !evidence.trim() || (!expiry && basis === "implied")}
-          onClick={() => update("basis")}
-        >
-          Save basis
-        </Button>
-      </Box>
+      <Chip label={c.consentOnFile ? "Consent on file" : "No valid consent on file"} />
+      <Hint>Read-only. SOR checks the consent record for this email address and outreach group.</Hint>
     </Drawer>
   );
 }
@@ -327,6 +286,7 @@ export default function Contacts({ active }) {
                 {c.email || empty} · {c.verification || "Unknown verification"}
               </Hint>
               <Box sx={{ my: 1.25, p: 1, borderRadius: 1, bgcolor: "background.default" }}>
+                <Hint>{c.consentOnFile ? "Consent on file" : "No valid consent on file"}</Hint>
                 <Typography variant="subtitle2">Next action · {contactStatus(c)}</Typography>
                 <Hint>
                   {c.nextAt
@@ -349,6 +309,7 @@ export default function Contacts({ active }) {
                     "Contact",
                     "Role and company",
                     "Group",
+                    "Outreach consent",
                     "SendCount",
                     "Last send",
                     "Next action",
@@ -378,6 +339,7 @@ export default function Contacts({ active }) {
                       {groups[c.group] || "Unassigned"}
                       <Hint>{c.verification}</Hint>
                     </TableCell>
+                    <TableCell>{c.consentOnFile ? "Consent on file" : "No valid consent on file"}</TableCell>
                     <TableCell>{c.sendcount ?? empty}</TableCell>
                     <TableCell>{dateLabel(c.lastAt)}</TableCell>
                     <TableCell>

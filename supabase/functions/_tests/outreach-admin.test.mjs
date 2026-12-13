@@ -298,13 +298,14 @@ test("contacts due through a Toronto date include its evening after UTC midnight
     basis: "express",
     evidence: "Workshop request",
   };
+  state.consents.push({ email: "chair@example.org", group: "talks", grantedAt: "2026-05-15T12:00:00Z", withdrawnAt: null });
   const result = await run({ action: "contacts", due: "2026-06-01" });
   assert.equal(result.rows[0].nextAt, "2026-06-02T02:30:00.000Z");
   assert.equal((await run({ action: "contacts", due: "2026-05-31" })).total, 0);
   await assert.rejects(run({ action: "contacts", due: "invalid" }), /valid due date/);
 });
 
-test("evidence and expiry required, pagination and previews consume no quota", async () => {
+test("consent cannot be set through contact edits, pagination and previews consume no quota", async () => {
   const { state, run } = setup();
   state.contacts[1] = {
     id: "1",
@@ -323,9 +324,8 @@ test("evidence and expiry required, pagination and previews consume no quota", a
     basis: "implied",
     evidence: "Event sign-up",
   };
-  await assert.rejects(run(basis), /expiration/);
-  await assert.rejects(run({ ...basis, basis: "other" }), /permitted/);
-  await run({ ...basis, expiresAt: "2027-01-01T00:00:00Z" });
+  await assert.rejects(run(basis), /Unknown contact operation/);
+  assert.equal((await run({ action: "contact", id: "1" })).consentOnFile, false);
   assert.equal(
     (
       await run({
@@ -400,6 +400,7 @@ function readyGroup(overrides = {}) {
     evidence: "Test fixture",
     status: "",
   };
+  f.state.consents.push({ email: "person@example.org", group: "talks", grantedAt: "2026-05-15T12:00:00Z", withdrawnAt: null });
   return f;
 }
 const approval = { action: "launch", group: "talks", approve: true };
@@ -445,7 +446,7 @@ test("a stale review or failed preflight leaves templates and schedules untouche
     (s) => (s.paused = true),
     (s) => (s.schedules.talks.limit = 0),
     (s) => (s.contacts[5].sendcount = null),
-    (s) => delete s.contacts[5].evidence,
+    (s) => (s.consents = []),
     (s) => (s.contacts[5].suppressed = true),
     (s) => (s.mail.inboxSynced = 0),
     (s) => (s.mail.schemaErrors = ["bad property"]),

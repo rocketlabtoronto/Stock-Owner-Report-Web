@@ -26,7 +26,13 @@ function index(s: State) {
   const pending = new Set(
     (Object.values(s.mail.outbox || {}) as { id: string }[]).map((item) => item.id)
   );
-  return { duplicates, used, pending };
+  const consents = new Map(s.consents.map((row) => [row.group + ":" + row.email, row]));
+  return { duplicates, used, pending, consents };
+}
+
+function hasConsent(c: Contact, at: number, idx: ReturnType<typeof index>) {
+  const row = idx.consents.get(c.group + ":" + normalize(c.email));
+  return !!row && row.withdrawnAt === null && Date.parse(row.grantedAt) <= at;
 }
 
 function inspect(s: State, c: Contact, at: number, idx: ReturnType<typeof index>): Plan {
@@ -78,14 +84,7 @@ function inspect(s: State, c: Contact, at: number, idx: ReturnType<typeof index>
   if (c.status && (c.status !== "sent_awaiting_reply" || !history.length))
     return hold("Review outreach status");
   if (c.sequenceEnded || stage > schedule.stages) return hold("Sequence complete");
-  if (
-    !["express", "implied", "other"].includes(c.basis) ||
-    (c.basis === "other" && !s.mail.allowOtherBasis) ||
-    !c.evidence?.trim() ||
-    (c.basis === "implied" && !c.expiresAt) ||
-    (c.expiresAt && !(Date.parse(c.expiresAt) > at))
-  )
-    return hold("Outreach basis missing or expired");
+  if (!hasConsent(c, at, idx)) return hold("Valid outreach consent not on file");
   const entry = s.mail.ledger?.[c.id + ":" + stage];
   if (entry && entry.state !== "retry") return hold("Stage reserved or submitted");
   if (entry?.after > at) return hold("Provider retry pending");
@@ -135,6 +134,7 @@ export function contactView(s: State, c: Contact, now: Date, idx = index(s)): Co
   return {
     ...c,
     crmStatus: c.status,
+    consentOnFile: hasConsent(c, now.getTime(), idx) && !c.optOut && !s.mail.suppressions?.[normalize(c.email)],
     status,
     reason,
     nextAt,
@@ -272,7 +272,6 @@ async function dispatch(ctx: Context) {
   const start = ctx.now();
   const due = await ctx.store.tx((s) => {
     if (s.paused || !repliesCurrent(s, start.getTime())) return;
-    s.mail.allowOtherBasis = ctx.env("OUTREACH_ALLOW_OTHER_BASIS") === "true";
     startRuns(s, start);
     return choose(s, start);
   });
