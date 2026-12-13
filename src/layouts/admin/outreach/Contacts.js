@@ -9,6 +9,7 @@ import {
   Drawer,
   IconButton,
   LinearProgress,
+  Switch,
   Table,
   TableBody,
   TableCell,
@@ -57,7 +58,24 @@ const initial = { q: "", group: "", verification: "", stage: "", status: "", due
 const pageSize = 20;
 const fullName = (c) => [c.firstName, c.lastName].filter(Boolean).join(" ") || "Unnamed contact";
 const empty = "—";
-const cStatus = (contact) => (contact.consentOnFile ? "On file" : "Not on file");
+function ConsentSwitch({ contact }) {
+  return (
+    <Switch
+      checked={contact.consentOnFile === true}
+      disabled
+      size="small"
+      inputProps={{ role: "switch", "aria-label": "Consent for " + fullName(contact) }}
+      sx={{
+        "& .MuiSwitch-switchBase.Mui-checked.Mui-disabled": { color: "primary.main" },
+        "& .MuiSwitch-switchBase.Mui-checked.Mui-disabled + .MuiSwitch-track": {
+          backgroundColor: "primary.main",
+          opacity: 0.45,
+        },
+      }}
+    />
+  );
+}
+ConsentSwitch.propTypes = { contact: PropTypes.object.isRequired };
 const contactStatus = (c) => (c.suppressed ? "Suppressed" : c.paused ? "Paused" : human(c.status));
 
 function ContactDetail({ contact, close, refresh }) {
@@ -161,7 +179,7 @@ function ContactDetail({ contact, close, refresh }) {
       <Typography variant="subtitle1" component="h4" my={1}>
         Consent
       </Typography>
-      <Chip label={cStatus(c)} />
+      <ConsentSwitch contact={c} />
       <Hint>Read-only. SOR checks the consent record for this email address and outreach group.</Hint>
     </Drawer>
   );
@@ -287,7 +305,10 @@ export default function Contacts({ active }) {
                 {c.email || empty} · {c.verification || "Unknown verification"}
               </Hint>
               <Box sx={{ my: 1.25, p: 1, borderRadius: 1, bgcolor: "background.default" }}>
-                <Hint>Consent: {cStatus(c)}</Hint>
+                <Box sx={row}>
+                  <Hint>Consent</Hint>
+                  <ConsentSwitch contact={c} />
+                </Box>
                 <Typography variant="subtitle2">Next action · {contactStatus(c)}</Typography>
                 <Hint>
                   {c.nextAt
@@ -340,7 +361,9 @@ export default function Contacts({ active }) {
                       {groups[c.group] || "Unassigned"}
                       <Hint>{c.verification}</Hint>
                     </TableCell>
-                    <TableCell>{cStatus(c)}</TableCell>
+                    <TableCell>
+                      <ConsentSwitch contact={c} />
+                    </TableCell>
                     <TableCell>{c.sendcount ?? empty}</TableCell>
                     <TableCell>{dateLabel(c.lastAt)}</TableCell>
                     <TableCell>

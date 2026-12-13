@@ -100,7 +100,7 @@ function mockDashboard() {
 }
 const byButton = (name) => screen.getByRole("button", { name });
 const tab = (name) => fireEvent.click(screen.getByRole("tab", { name }));
-async function open(dashboard = mockDashboard()) {
+async function open(dashboard = mockDashboard(), contact = mockContact) {
   adminService.outreach.mockImplementation(async (token, action, input) => {
     switch (action) {
       case "dashboard":
@@ -119,9 +119,9 @@ async function open(dashboard = mockDashboard()) {
           ],
         };
       case "contacts":
-        return { total: 1, rows: [mockContact] };
+        return { total: 1, rows: [contact] };
       case "contact":
-        return mockContact;
+        return contact;
       case "draft":
         return { subject: "AI suggestion", body: "Revised text" };
       default:
@@ -245,15 +245,20 @@ test("wait link focuses its correct control and requires a preview before changi
     })
   );
 });
-test("contact drawer shows read-only consent from the server", async () => {
-  await open();
+test.each([false, true])("contact consent is read-only with server state %s", async (consentOnFile) => {
+  await open(mockDashboard(), { ...mockContact, consentOnFile });
   tab("Contacts");
-  fireEvent.click(await screen.findByText("Sam Lee"));
+  const name = "Consent for Sam Lee";
+  const listSwitch = await screen.findByRole("switch", { name });
+  expect(listSwitch.checked).toBe(consentOnFile);
+  expect(listSwitch.disabled).toBe(true);
+  fireEvent.click(screen.getByText("Sam Lee"));
   const drawer = within(await screen.findByRole("dialog"));
   expect(drawer.getByRole("heading", { name: "Consent" })).toBeTruthy();
-  expect(drawer.getByText("Not on file")).toBeTruthy();
-  expect(drawer.queryByRole("switch")).toBeNull();
-  expect(drawer.queryByRole("button", { name: "Save basis" })).toBeNull();
+  const detailSwitch = drawer.getByRole("switch", { name });
+  expect(detailSwitch.checked).toBe(consentOnFile);
+  expect(detailSwitch.disabled).toBe(true);
+  expect(adminService.outreach.mock.calls.some((call) => call[1] === "updateContact")).toBe(false);
 });
 test("shows local runner status and continuous target without starting research", async () => {
   await open();
