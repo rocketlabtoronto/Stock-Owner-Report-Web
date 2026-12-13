@@ -3,6 +3,7 @@ import { createHash, createHmac } from "node:crypto";
 import assert from "node:assert/strict";
 import { readAdminConfig, signAdminToken, ADMIN_TOKEN_TTL_MS } from "../_shared/admin-auth.ts";
 import { handler, makeContext } from "../_shared/outreach/handler.ts";
+import { postgrest } from "../_shared/outreach/store.ts";
 import { adminAction, initialState } from "../_shared/outreach/admin.ts";
 import { optOutLink, renderMessage } from "../_shared/outreach/message.ts";
 
@@ -88,6 +89,21 @@ function setup(overrides = {}) {
     run: (body) => adminAction(ctx, body),
   };
 }
+
+test("outreach RPCs select public even on projects that default to dashboard", async () => {
+  const config = { ...env, SUPABASE_SERVICE_ROLE_KEY: "test-only" };
+  const rpc = postgrest(
+    (key) => config[key],
+    async (url, options) => {
+      assert.equal(url, env.SUPABASE_URL + "/rest/v1/rpc/outreach_read");
+      const headers = new Headers(options.headers);
+      assert.equal(headers.get("content-profile"), "public");
+      assert.equal(headers.get("accept-profile"), "public");
+      return Response.json({ revision: 0 });
+    }
+  );
+  assert.deepEqual(await rpc("read", { p_known: -1 }), { revision: 0 });
+});
 
 test("Vault signatures and runner fingerprints work without raw server credentials", async () => {
   const { send, calls } = setup({

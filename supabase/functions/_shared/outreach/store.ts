@@ -9,7 +9,14 @@ export function postgrest(env: (key: string) => string, request: typeof fetch): 
     if (!key || !env("SUPABASE_URL")) throw new Error("Database configuration missing");
     const res = await request(env("SUPABASE_URL") + "/rest/v1/rpc/outreach_" + name, {
       method: "POST",
-      headers: { apikey: key, authorization: "Bearer " + key, "content-type": "application/json" },
+      // A project may serve dashboard as its default schema. All outreach RPCs live in public.
+      headers: {
+        apikey: key,
+        authorization: "Bearer " + key,
+        "content-type": "application/json",
+        "content-profile": "public",
+        "accept-profile": "public",
+      },
       body: JSON.stringify(params),
       signal: AbortSignal.timeout(12000),
     });
