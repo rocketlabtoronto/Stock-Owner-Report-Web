@@ -3,6 +3,8 @@ import { importContact } from "./hubspot.ts";
 import {
   active,
   config,
+  dailyWindowEnd,
+  dailyWindowOpen,
   inventoryTarget,
   maxRuns,
   nextRun,
@@ -28,6 +30,7 @@ type Active = (typeof ACTIVE)[number];
 type Lease = {
   id: string;
   group: Active;
+  claimedAt?: number;
   expires: number;
   limit: number;
   reservation: { day: string; amount: Usage };
@@ -81,14 +84,14 @@ export function researchView(ctx: Context, s: State) {
         run,
         manual,
       } = state;
-      const running = !!(run || manual);
+      const running = !!(run || manual || state.waitingAt);
       return [
         group,
         {
           ...a,
           lastRun,
-          nextRun: next,
-          elapsed,
+          nextRun: state.following ?? next,
+          elapsed: state.waitingAt ? 0 : elapsed,
           reason: !enabled(ctx) ? "Research disabled on server" : reason,
           results,
           duplicates,
@@ -119,8 +122,17 @@ export function researchView(ctx: Context, s: State) {
   };
 }
 
+function clearWaiting(state: Data) {
+  if (state.waitingAt) {
+    state.next = state.following;
+    delete state.following;
+    delete state.waitingAt;
+  }
+}
+
 function finish(s: State, group: Active, now: Date, reason: string) {
   const state = s.research.groups[group];
+  clearWaiting(state);
   const run = state.run;
   if (run) {
     // Work in flight may still incur provider charges, but no further candidates
@@ -324,7 +336,8 @@ export async function researchAction(ctx: Context, body: Data) {
       const a = config(body.agent);
       if (a.enabled && a.frequency === "continuous" && !a.target && !s.schedules[group].limit)
         throw new InputError("Set an explicit inventory target with zero introductions.");
-      if (state.run || state.manual) finish(s, group, now, "Stopped by settings change");
+      if (state.run || state.manual || state.waitingAt)
+        finish(s, group, now, "Stopped by settings change");
       s.agents[group] = a;
       state.next = nextRun(a, now);
       delete state.completedAt;
@@ -332,7 +345,7 @@ export async function researchAction(ctx: Context, body: Data) {
     } else if (body.command === "run") {
       if (!enabled(ctx) || s.paused)
         throw new InputError("Enable research on the server and release Pause all.");
-      if (!state.run && !state.manual)
+      if (!state.run && !state.manual && !state.waitingAt)
         Object.assign(state, { manual: true, reason: "Queued for next tick" });
     } else if (body.command === "stop") {
       finish(s, group, now, "Stopped by administrator");
@@ -345,7 +358,10 @@ export async function researchAction(ctx: Context, body: Data) {
 function due(s: State, g: Active, now: Date) {
   const state = s.research.groups[g];
   return (
-    state.run || state.manual || (s.agents[g].enabled && Date.parse(state.next) <= now.getTime())
+    state.run ||
+    state.manual ||
+    state.waitingAt ||
+    (s.agents[g].enabled && Date.parse(state.next) <= now.getTime())
   );
 }
 
@@ -363,7 +379,19 @@ function enough(s: State, g: Active, count: number, manual: boolean, time: numbe
 async function issue(ctx: Context, group: Active, runner: boolean) {
   const before = await ctx.store.read();
   if (!due(before, group, ctx.now())) return;
-  if (runner && (before.agents[group].method !== "local" || !before.research.groups[group].run))
+  const pending = before.research.groups[group];
+  const agent = before.agents[group];
+  if (runner && (agent.method !== "local" || (!pending.run && !pending.waitingAt))) return;
+  // No inventory query or write on idle ticks while the owner computer sleeps.
+  if (
+    !runner &&
+    pending.waitingAt &&
+    !before.paused &&
+    enabled(ctx) &&
+    localEnabled(ctx) &&
+    agent.enabled &&
+    dailyWindowOpen(agent, pending.waitingAt, ctx.now())
+  )
     return;
   const count = await ctx.store.inventory(group);
   const id = crypto.randomUUID();
@@ -374,15 +402,40 @@ async function issue(ctx: Context, group: Active, runner: boolean) {
     const state = s.research.groups[group],
       a = s.agents[group];
     const local = a.method === "local";
-    if (runner && (!local || !state.run)) return;
+    if (runner && (!local || (!state.run && !state.waitingAt))) return;
     state.inventory = count;
-    if (!runner && a.enabled && Date.parse(state.next) <= time) state.next = nextRun(a, now);
+    const scheduled = state.following ?? state.next;
+    const slot = !runner && a.enabled && Date.parse(scheduled) <= time ? scheduled : null;
+    if (slot) {
+      clearWaiting(state);
+      state.next = nextRun(a, now);
+    }
     if (!enabled(ctx) || s.paused) return finish(s, group, now, "Paused");
+    let deadline = time + a.maxMinutes * minute;
+    // Cron arms a single slot. A real claim, rather than a possibly stale
+    // heartbeat, starts the timer and reserves usage in this same transaction.
+    if (local && a.frequency === "daily" && !state.manual && !state.run) {
+      if (!localEnabled(ctx) || !a.enabled) return finish(s, group, now, "Local research disabled");
+      const scheduledFor = slot || state.waitingAt;
+      if (!dailyWindowOpen(a, scheduledFor, now))
+        return finish(s, group, now, "Skipped window. No local runner claimed the daily task.");
+      if (!runner) {
+        // outreach_claim examines next for idle agents. Reuse that field for
+        // window cleanup and retain tomorrow's actual schedule separately.
+        state.following = state.next;
+        state.next = dailyWindowEnd(a, now);
+        state.waitingAt = scheduledFor;
+        state.reason = "Waiting for local runner";
+        return;
+      }
+      deadline = Math.min(deadline, Date.parse(state.next));
+      clearWaiting(state);
+    }
     if (!state.run) {
       state.run = {
         manual: !!state.manual,
         started: time,
-        deadline: time + a.maxMinutes * minute,
+        deadline,
         results: 0,
         duplicates: 0,
         empty: 0,
@@ -391,7 +444,15 @@ async function issue(ctx: Context, group: Active, runner: boolean) {
       state.manual = false;
     }
     const run = state.run;
-    if (time + 5000 >= run.deadline) return finish(s, group, now, "Duration limit reached");
+    if (time + 5000 >= run.deadline)
+      return finish(
+        s,
+        group,
+        now,
+        local && !run.usage.searches
+          ? "Local runner did not claim work before the deadline"
+          : "Duration limit reached"
+      );
     if (!run.manual && (!a.enabled || !active(a, now)))
       return finish(s, group, now, "Outside active hours");
     if (run.manual && !run.usage.searches && state.completedAt > time - 5 * minute)
@@ -436,8 +497,17 @@ async function issue(ctx: Context, group: Active, runner: boolean) {
       .slice(0, 20)
       .map((c) => c.company);
     const prompt = searchPrompt(group, a, limit, run.usage.searches + 1, skip);
+    const minutes = local
+      ? Math.min(
+          3,
+          s.budget.minutes - used.minutes,
+          a.maxMinutes - run.usage.minutes,
+          Math.ceil((run.deadline - time) / minute)
+        )
+      : 1;
+    if (minutes <= 0) return finish(s, group, now, "Research minute limit reached");
     const amount = local
-      ? { ...zero(), minutes: 1, candidates: limit, searches: 1 }
+      ? { ...zero(), minutes, candidates: limit, searches: 1 }
       : estimate(ctx, prompt, true, limit);
     let reservation;
     try {
@@ -445,11 +515,15 @@ async function issue(ctx: Context, group: Active, runner: boolean) {
     } catch (e) {
       return finish(s, group, now, safeError(e).message);
     }
-    const timeoutMs = Math.min(local ? 50000 : 35000, run.deadline - time - 3000);
+    const expires = Math.min(run.deadline, time + minutes * minute);
+    const timeoutMs = local
+      ? Math.min(140000, Math.max(1000, expires - time - 10000))
+      : Math.min(35000, expires - time - 3000);
     const lease: Lease = {
       id,
       group,
-      expires: Math.min(run.deadline, time + minute),
+      claimedAt: time,
+      expires,
       limit,
       reservation,
     };
@@ -486,7 +560,10 @@ async function complete(
     delete run.lease;
     state.completedAt = now.getTime();
     const added = accept(s, lease, records, now, citations);
-    settle(s, lease.reservation, { ...usage, candidates: added }, run);
+    const minutes = lease.claimedAt
+      ? Math.max(1, Math.ceil((now.getTime() - lease.claimedAt) / minute))
+      : lease.reservation.amount.minutes;
+    settle(s, lease.reservation, { ...usage, minutes, candidates: added }, run);
     const a = s.agents[group];
     run.empty = added ? 0 : run.empty + 1;
     if (

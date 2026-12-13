@@ -102,7 +102,7 @@ export async function runOnce(env, request = fetch, invoke = spawnSync) {
         schema,
         "-",
       ],
-      { ...options, input: task.prompt, timeout: Math.max(1, Math.min(50000, task.timeoutMs)) }
+      { ...options, input: task.prompt, timeout: Math.max(1, Math.min(140000, task.timeoutMs)) }
     );
     if (result.status !== 0) {
       const status = /plan limit|usage limit|rate.limit|quota/i.test(result.stderr)
@@ -115,9 +115,17 @@ export async function runOnce(env, request = fetch, invoke = spawnSync) {
     }
     let records;
     try {
-      records = JSON.parse(result.stdout)
-        .candidates.slice(0, task.limit)
-        .map((item) => validateCandidate(item));
+      const { candidates } = JSON.parse(result.stdout);
+      if (!Array.isArray(candidates)) throw new Error("Expected a list of candidates.");
+      records = [];
+      for (const item of candidates) {
+        if (records.length >= task.limit) break;
+        try {
+          records.push(validateCandidate(item));
+        } catch {
+          // One unsupported source should not discard other candidates with valid evidence.
+        }
+      }
     } catch {
       await post({ action: "report", status: "Runner error" });
       return;

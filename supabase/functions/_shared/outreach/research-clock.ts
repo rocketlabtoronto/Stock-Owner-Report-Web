@@ -128,6 +128,42 @@ export function active(a: Settings, date: Date) {
   return within(a, localMinute(date, a.timezone) % 1440);
 }
 
+// A daily local task cannot carry over to the morning portion of an overnight
+// window. Compare calendar days in the agent's zone, independently of UTC.
+export function dailyWindowOpen(a: Settings, scheduledFor: string, now: Date) {
+  const slot = new Date(scheduledFor);
+  if (!(slot <= now)) return false;
+  const current = localMinute(now, a.timezone);
+  return (
+    Math.floor(localMinute(slot, a.timezone) / 1440) === Math.floor(current / 1440) &&
+    within(a, current % 1440)
+  );
+}
+
+// Wake the SQL scheduler at the earlier of closing time and local midnight.
+// Advance in UTC, then resolve any change in offset at the boundary. A skipped
+// closing time expires at the first real minute past it.
+export function dailyWindowEnd(a: Settings, now: Date) {
+  let cursor = Math.floor(now.getTime() / 60000);
+  const local = (utc: number) => localMinute(new Date(utc * 60000), a.timezone);
+  const end = minute(a.end);
+  const boundary = Math.floor(local(cursor) / 1440) * 1440 + (end > minute(a.start) ? end : 1440);
+  let remaining = boundary - local(cursor);
+  while (remaining > 0) {
+    cursor += remaining;
+    remaining = boundary - local(cursor);
+  }
+  if (remaining < 0) {
+    let low = cursor + remaining - 1;
+    while (cursor - low > 1) {
+      const mid = Math.floor((cursor + low) / 2);
+      if (local(mid) >= boundary) cursor = mid;
+      else low = mid;
+    }
+  }
+  return new Date(cursor * 60000).toISOString();
+}
+
 // Compute slots in wall-clock minutes. A gap skips a nonexistent slot and a fold
 // never schedules both occurrences of the same wall time.
 export function nextRun(a: Settings, now: Date) {

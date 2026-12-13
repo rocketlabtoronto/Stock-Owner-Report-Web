@@ -128,6 +128,36 @@ test("Vault signatures and runner fingerprints work without raw server credentia
   assert.equal((await send(tick, runner)).status, 401);
 });
 
+test("dry run distinguishes missing service credentials, spending limits and local research", async () => {
+  const { run, state } = setup({
+    OUTREACH_PAID_ENABLED: "true",
+    OUTREACH_LOCAL_ENABLED: "true",
+    OUTREACH_RESEARCH_ENABLED: "true",
+  });
+  state.research.runner = { lastSeen: new Date(clock).toISOString(), status: "Online" };
+  const page = await run({ action: "dashboard" });
+  assert.equal(page.health.hubspot, "Missing OUTREACH_HUBSPOT_TOKEN");
+  assert.equal(page.health.outlook, "Sending off · info@example.org");
+  assert.equal(page.health.ai, "Missing OUTREACH_OPENAI_KEY");
+  assert.equal(page.runner.status, "Online");
+  assert.equal(page.live, false);
+  const ready = setup({
+    OUTREACH_PAID_ENABLED: "true",
+    OUTREACH_OPENAI_KEY: "test-key-only",
+    OUTREACH_OPENAI_INPUT_PER_M: "1",
+    OUTREACH_OPENAI_OUTPUT_PER_M: "2",
+    OUTREACH_OPENAI_MODEL: "test-model",
+    OUTREACH_OPENAI_PRICED_MODEL: "test-model",
+    OUTREACH_HUBSPOT_TOKEN: "test-crm-only",
+  });
+  const configured = await ready.run({ action: "dashboard" });
+  assert.match(configured.health.ai, /budget/i);
+  assert.equal(configured.health.hubspot, "Sync required");
+  assert.equal(configured.live, false);
+  assert.ok(!JSON.stringify(configured).includes("test-crm-only"));
+  assert.ok(!JSON.stringify(configured).includes("test-key-only"));
+});
+
 test("admin, worker and research credentials are isolated, including token expiry", async () => {
   const { send, calls, advance, ctx } = setup();
   const admin = { "x-admin-token": (await signAdminToken(readAdminConfig(ctx.env), clock)).token };

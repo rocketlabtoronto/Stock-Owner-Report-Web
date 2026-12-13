@@ -18,7 +18,16 @@ import ChevronRight from "@mui/icons-material/ChevronRight";
 import ExpandLess from "@mui/icons-material/ExpandLess";
 import PauseCircleOutline from "@mui/icons-material/PauseCircleOutline";
 import adminService from "services/adminService";
-import { Outreach, activeGroups, dateLabel, Hint, row, theme, useOutreach } from "./common";
+import {
+  Outreach,
+  activeGroups,
+  dateLabel,
+  Hint,
+  row,
+  theme,
+  useOutreach,
+  SourceLink,
+} from "./common";
 import Templates from "./Templates";
 import Scheduling from "./Scheduling";
 import Contacts from "./Contacts";
@@ -30,6 +39,48 @@ const sections = [
   ["Contacts", Contacts],
   ["Exploration", Exploration],
 ];
+
+function SetupHelp() {
+  const { data } = useOutreach();
+  const project = /^https:\/\/([a-z0-9]{20})\.supabase\.co\/?$/.exec(
+    process.env.REACT_APP_SUPABASE_URL || ""
+  )?.[1];
+  const secrets = project
+    ? "https://supabase.com/dashboard/project/" + project + "/functions/secrets"
+    : "https://supabase.com/dashboard";
+  return (
+    <Box component="details" sx={{ mt: 1.25, fontSize: "0.875rem", overflowWrap: "anywhere" }}>
+      <Box component="summary" sx={{ cursor: "pointer", fontWeight: 600, color: "primary.main" }}>
+        How to connect HubSpot and hosted AI
+      </Box>
+      <Box sx={{ display: "grid", gap: 1, mt: 1, maxWidth: "90ch" }}>
+        <Hint>
+          Save keys only in <SourceLink url={secrets}>Supabase Edge Function Secrets</SourceLink>{" "}
+          for {data.environment || "this environment"}. Never put them in an email or chat.
+        </Hint>
+        <Hint>
+          <strong>HubSpot.</strong> In Development → Keys → Service keys, create a key with{" "}
+          <code>crm.objects.contacts.read</code> and <code>crm.schemas.contacts.read</code>. Save it
+          as <code>OUTREACH_HUBSPOT_TOKEN</code>. The next CRM check can copy contacts into this
+          environment. Use Contacts → Sync HubSpot to check the connection. Only add contact write
+          access for approved imports after reviewing other automations.
+        </Hint>
+        <Hint>
+          <strong>Hosted drafting.</strong> Create an{" "}
+          <SourceLink url="https://platform.openai.com/api-keys">OpenAI project key</SourceLink>{" "}
+          with Responses access and save it as <code>OUTREACH_OPENAI_KEY</code>. In Exploration →
+          Edit limits, enter approved Daily USD, Monthly USD and Tokens / day limits. Save limits
+          and refresh. Local Codex research uses the signed-in computer and works without this key.
+        </Hint>
+        {!data.live && (
+          <Hint>
+            Leave Outlook sending off while reviewing. Neither key enables email delivery.
+          </Hint>
+        )}
+      </Box>
+    </Box>
+  );
+}
 
 function Health() {
   const { data, save, busy, reload } = useOutreach();
@@ -76,23 +127,30 @@ function Health() {
           </Button>
         </Box>
       </Box>
-      <Box sx={{ ...row, mt: 1.5, columnGap: 2.5 }}>
+      <Box role="group" aria-label="Integration status" sx={{ ...row, mt: 1.5, columnGap: 2.5 }}>
         {[
           ["HubSpot", health?.hubspot],
           ["Outlook", health?.outlook],
-          ["AI", health?.ai],
+          ["Local Codex research", data.runner?.status],
+          ["Hosted AI drafting", health?.ai],
         ].map(([name, state]) => (
-          <Typography key={name} variant="body2" color="text.secondary">
+          <Typography
+            key={name}
+            variant="body2"
+            color="text.secondary"
+            sx={{ overflowWrap: "anywhere" }}
+          >
             <strong>{name}</strong> · {state || "Unknown"}
           </Typography>
         ))}
       </Box>
       {!data.live && (
         <Typography component="div" variant="caption" color="text.secondary" sx={{ mt: 1 }}>
-          Mail delivery is disabled. CRM writes are {data.writes ? "enabled" : "disabled"}. Paid API
-          calls are {data.paid ? "enabled" : "disabled"}.
+          Dry run prevents Outlook from sending email. CRM writes are{" "}
+          {data.writes ? "enabled" : "disabled"}.
         </Typography>
       )}
+      {(health?.hubspot?.includes("OUTREACH_HUBSPOT_TOKEN") || data.aiReason) && <SetupHelp />}
     </Box>
   );
 }

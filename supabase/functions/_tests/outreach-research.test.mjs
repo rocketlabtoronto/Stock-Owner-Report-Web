@@ -8,7 +8,13 @@ import {
   validateCandidate,
   validateDraft,
 } from "../_shared/outreach/research-provider.ts";
-import { config, nextRun, maxRuns, active } from "../_shared/outreach/research-clock.ts";
+import {
+  config,
+  nextRun,
+  maxRuns,
+  active,
+  dailyWindowEnd,
+} from "../_shared/outreach/research-clock.ts";
 import {
   researchAction,
   researchTick,
@@ -115,6 +121,9 @@ test("local schedule slots cross Toronto DST and respect overnight windows", () 
   assert.equal(maxRuns(overnight), 4);
   assert.equal(active(overnight, new Date("2026-12-14T06:00Z")), true);
   assert.equal(active(overnight, new Date("2026-12-14T07:00Z")), false);
+  const gap = config({ ...a, start: "01:00", end: "02:30" });
+  assert.equal(dailyWindowEnd(gap, new Date("2026-03-08T06:00Z")), "2026-03-08T07:00:00.000Z");
+  assert.equal(dailyWindowEnd(gap, new Date("2026-11-01T05:00Z")), "2026-11-01T07:30:00.000Z");
   assert.equal(maxRuns(config({ ...a, frequency: "times", times: "09:00,14:00" })), 2);
   assert.equal(maxRuns(config({ ...a, frequency: "custom", intervalMinutes: 120 })), 4);
   assert.throws(() => config({ ...a, frequency: "times", times: "02:00" }));
@@ -321,6 +330,8 @@ test("offline local execution never falls back and expired claims cannot commit"
   const { task } = await f.runner();
   assert.equal((await f.runner()).task, null);
   f.advance(2);
+  assert.equal((await f.runner()).task, null);
+  f.advance(1);
   const next = (await f.runner()).task;
   assert.notEqual(task.id, next.id);
   await assert.rejects(f.runner({ ...task, action: "complete", records: [sample] }));
@@ -329,6 +340,140 @@ test("offline local execution never falls back and expired claims cannot commit"
   assert.equal(f.view().candidates.length, 1);
   assert.equal(f.view().budget.today, 0);
   assert.equal(f.calls.length, 0);
+});
+
+async function dailyLocal(overrides = {}) {
+  const f = fixture();
+  f.ctx.paid = false;
+  f.advance(-1); // 08:59 Toronto
+  await f.save({ enabled: true, method: "local", maxSearches: 1, ...overrides });
+  f.advance(1);
+  await f.tick();
+  return f;
+}
+
+test("daily local work starts at first actual claim after the computer wakes", async () => {
+  const f = await dailyLocal();
+  const group = () => f.read().research.groups.talks;
+  assert.equal(group().waitingAt, "2026-12-14T14:00:00.000Z");
+  assert.equal(group().next, "2026-12-14T22:00:00.000Z"); // SQL wakes at closing.
+  assert.equal(f.view().agents.talks.nextRun, "2026-12-15T14:00:00.000Z");
+  f.advance(10);
+  await f.tick();
+  f.advance(196); // 12:26 Toronto
+  await f.runner({ action: "report", status: "Online" });
+  await f.tick();
+  await f.start(); // A repeated UI command cannot convert a waiting task into manual work.
+  assert.equal(f.view().agents.talks.elapsed, 0);
+  assert.equal(f.view().agents.talks.running, true);
+  assert.match(f.view().agents.talks.reason, /Waiting for local runner/);
+  assert.equal(group().run, undefined);
+  assert.deepEqual(f.read().research.usage, {});
+  assert.equal(f.read().research.history.length, 0);
+  const claims = await Promise.all([f.runner(), f.runner()]);
+  const tasks = claims.map((v) => v.task).filter(Boolean);
+  assert.equal(tasks.length, 1);
+  assert.equal(group().run.manual, false);
+  assert.equal(group().run.deadline, f.ctx.now().getTime() + 600000);
+  assert.equal(group().next, "2026-12-15T14:00:00.000Z");
+  assert.equal(group().run.lease.expires, f.ctx.now().getTime() + 180000);
+  assert.equal(tasks[0].timeoutMs, 140000);
+  assert.equal(f.view().budget.minutesUsed, 3);
+  assert.equal(f.view().budget.searchesUsed, 1);
+  await f.runner({ ...tasks[0], action: "complete", records: [sample] });
+  await f.tick();
+  assert.equal((await f.runner()).task, null);
+  assert.equal(f.view().agents.talks.results, 1);
+  assert.equal(f.view().budget.minutesUsed, 1);
+  assert.equal(f.view().agents.talks.nextRun, "2026-12-15T14:00:00.000Z");
+  assert.equal(f.read().research.history.length, 1);
+  assert.equal(f.calls.length, 0);
+});
+
+test("daily local work skips expired slots and never carries over a missed day", async () => {
+  const f = await dailyLocal();
+  f.advance(480); // End at 17:00 is exclusive.
+  assert.equal(Date.parse(f.read().research.groups.talks.next), f.ctx.now().getTime());
+  await f.tick();
+  assert.equal(f.read().research.groups.talks.next, "2026-12-15T14:00:00.000Z");
+  assert.equal((await f.runner()).task, null);
+  assert.match(f.view().agents.talks.reason, /Skipped window/);
+  assert.equal(f.view().agents.talks.running, false);
+  f.advance(960); // Next day 09:00. A runner cannot create its own scheduled work.
+  assert.equal((await f.runner()).task, null);
+  await f.tick();
+  f.advance(1440); // No claim again. Only today's scheduled tick can arm a new slot.
+  assert.equal((await f.runner()).task, null);
+  await f.tick();
+  const { task } = await f.runner();
+  assert.ok(task);
+  await f.runner({ ...task, action: "complete", records: [] });
+  assert.equal((await f.runner()).task, null);
+  assert.equal(f.view().budget.searchesUsed, 1);
+  assert.equal(f.read().research.history.length, 1);
+});
+
+test("local lease is bounded by daily minutes, agent minutes and window close", async () => {
+  for (const cap of ["daily", "agent", "closing"]) {
+    const f = await dailyLocal({ maxMinutes: cap === "agent" ? 1 : 10 });
+    if (cap === "daily") f.read().budget.minutes = 1;
+    if (cap === "closing") f.advance(479);
+    const { task } = await f.runner();
+    assert.equal(task.timeoutMs, 50000, cap);
+    assert.equal(f.view().budget.minutesUsed, 1);
+    assert.equal(f.read().research.groups.talks.run.lease.expires, f.ctx.now().getTime() + 60000);
+  }
+});
+
+test("daily Local Codex windows use the agent calendar across both UTC and Toronto midnight", async () => {
+  const f = await dailyLocal({ start: "22:00", end: "02:00" });
+  f.advance(780);
+  await f.tick();
+  assert.equal(f.read().research.groups.talks.waitingAt, "2026-12-15T03:00:00.000Z");
+  f.advance(120); // Still within active hours, but a different local calendar day.
+  assert.equal((await f.runner()).task, null);
+  assert.equal(f.view().agents.talks.running, false);
+  assert.equal(f.view().budget.searchesUsed, 0);
+  const g = await dailyLocal({ start: "18:00", end: "23:00" });
+  g.advance(540);
+  await g.tick();
+  g.advance(90); // 19:30 Toronto, same local day after UTC midnight.
+  assert.ok((await g.runner()).task);
+});
+
+test("daily waiting honors stop, rescheduling, global pause, agent switches and caps", async () => {
+  for (const change of ["stop", "reschedule", "pause", "off", "server", "budget"]) {
+    const f = await dailyLocal();
+    f.advance(31);
+    if (change === "stop")
+      await researchAction(f.ctx, { action: "agent", group: "talks", command: "stop" });
+    if (change === "reschedule") await f.save({ start: "11:00" });
+    if (change === "pause") f.read().paused = true;
+    if (change === "off") await f.save({ enabled: false });
+    if (change === "server") f.env.OUTREACH_LOCAL_ENABLED = "false";
+    if (change === "budget") f.read().budget.searches = 0;
+    await f.tick();
+    f.env.OUTREACH_LOCAL_ENABLED = "true";
+    f.read().paused = false;
+    assert.equal((await f.runner()).task, null, change);
+    assert.equal(f.view().agents.talks.running, false, change);
+    assert.equal(f.view().budget.searchesUsed, 0, change);
+  }
+});
+
+test("manual and hourly local work still expire instead of waiting all day", async () => {
+  for (const manual of [true, false]) {
+    const f = await dailyLocal(manual ? { enabled: false } : { frequency: "hourly" });
+    if (manual) {
+      await f.start();
+      await f.tick();
+    }
+    f.advance(11);
+    await f.tick();
+    assert.equal((await f.runner()).task, null);
+    assert.match(f.view().agents.talks.reason, /did not claim/);
+    assert.equal(f.view().budget.searchesUsed, 0);
+  }
 });
 
 test("stop invalidates the local claim immediately", async () => {

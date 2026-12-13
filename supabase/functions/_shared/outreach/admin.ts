@@ -269,12 +269,12 @@ export async function adminAction(ctx: Context, b: Body) {
         ...s.mail.health,
         hubspot: ctx.env("OUTREACH_HUBSPOT_TOKEN")
           ? s.mail.health?.hubspot || "Sync required"
-          : "Not configured",
+          : "Missing OUTREACH_HUBSPOT_TOKEN",
         outlook: ctx.live
           ? s.mail.health?.outlook || "Awaiting mailbox check"
           : ctx.env("OUTREACH_LIVE") === "true"
           ? "Blocked. Check CRM writes, mail credentials, sender and opt-out origin."
-          : "Mail disabled",
+          : "Sending off · " + (ctx.env("OUTREACH_MAILBOX") || "Mailbox not configured"),
         ai: research.aiReason || "Configured",
       };
       return {

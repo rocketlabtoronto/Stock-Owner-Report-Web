@@ -187,8 +187,8 @@ export function pricing(ctx: Context) {
 
 export function aiUnavailable(ctx: Context, search: boolean) {
   const p = pricing(ctx);
-  if (!ctx.paid || !ctx.env("OUTREACH_OPENAI_KEY"))
-    return "Metered AI is disabled. Check the server switch and project key.";
+  if (!ctx.paid) return "Metered AI is disabled on the server.";
+  if (!ctx.env("OUTREACH_OPENAI_KEY")) return "Missing OUTREACH_OPENAI_KEY";
   if (
     !p.model ||
     p.model !== p.priced ||

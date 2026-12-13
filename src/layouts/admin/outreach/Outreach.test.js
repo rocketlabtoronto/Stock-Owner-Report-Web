@@ -136,6 +136,52 @@ async function open(dashboard = mockDashboard()) {
 }
 beforeEach(() => jest.resetAllMocks());
 
+test("dry run separates local research from missing hosted keys and email delivery", async () => {
+  const aiReason = "Missing OUTREACH_OPENAI_KEY";
+  await open({
+    ...mockDashboard(),
+    paid: true,
+    aiReason,
+    runner: { status: "Online" },
+    health: {
+      hubspot: "Missing OUTREACH_HUBSPOT_TOKEN",
+      outlook: "Sending off · host@example.test",
+      ai: aiReason,
+    },
+  });
+  const health = screen.getByRole("group", { name: "Integration status" }).textContent;
+  expect(health).toContain("HubSpot · Missing OUTREACH_HUBSPOT_TOKEN");
+  expect(health).toContain("Outlook · Sending off · host@example.test");
+  expect(health).toContain("Local Codex research · Online");
+  expect(health).toContain("Hosted AI drafting · Missing OUTREACH_OPENAI_KEY");
+  expect(screen.getByText(/Dry run prevents Outlook from sending email/)).toBeTruthy();
+  expect(screen.queryByText(/Paid API calls are enabled/)).toBeNull();
+  fireEvent.click(screen.getByText("How to connect HubSpot and hosted AI"));
+  expect(screen.getByText("crm.schemas.contacts.read")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /Supabase Edge Function Secrets/ }).href).toMatch(
+    /^https:\/\/supabase.com\/dashboard/
+  );
+  expect(screen.getByRole("link", { name: /OpenAI project key/ }).href).toBe(
+    "https://platform.openai.com/api-keys"
+  );
+  expect(byButton("Draft with AI").disabled).toBe(true);
+});
+
+test("an offline research runner does not disable configured hosted drafting", async () => {
+  await open({
+    ...mockDashboard(),
+    live: true,
+    paid: true,
+    aiReason: "",
+    health: { hubspot: "Synced", outlook: "Mailbox checked", ai: "Configured" },
+  });
+  const health = screen.getByRole("group", { name: "Integration status" }).textContent;
+  expect(health).toContain("Local Codex research · Offline");
+  expect(health).toContain("Hosted AI drafting · Configured");
+  expect(screen.queryByText(/Dry run prevents Outlook/)).toBeNull();
+  expect(byButton("Draft with AI").disabled).toBe(false);
+});
+
 test("opens four tabs, previews, blocks unknown tokens and disallows sequence gaps", async () => {
   await open();
   expect(screen.getAllByRole("tab").map((e) => e.textContent)).toEqual([
