@@ -58,7 +58,7 @@ export function describeReportingPeriod(groups, periodType) {
     return { lead: instant ? "As of" : "For the year ended", dates: [groups[0].date] };
   }
   return {
-    lead: instant ? "As of fiscal year-ends between" : "For fiscal years ended between",
+    lead: instant ? "As of reporting dates between" : "For fiscal years ended between",
     dates: [groups[groups.length - 1].date, groups[0].date],
   };
 }

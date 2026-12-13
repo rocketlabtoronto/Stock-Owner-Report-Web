@@ -54,9 +54,14 @@ const supabaseService = {
     );
   },
 
-  async getFinancialHistory({ ticker, exchange, tag }, signal) {
+  async getFinancialHistory({ ticker, exchange, tag, periodType }, signal) {
     const filter = buildFilterQuery({ ticker, exchange, tag });
-    const url = `${SUPABASE_URL}/rest/v1/financials${filter}&select=fy_end_date,value::text,unit&fy_end_date=not.is.null&order=fy_end_date.asc,id.desc`;
+    const snapshot = ["Assets", "Liabilities", "Equity", "CashAndEquivalents"].includes(tag);
+    const period = periodType || (snapshot ? "all" : "annual");
+    const periodFilter = period === "all"
+      ? snapshot ? "&period_type=neq.ttm" : ""
+      : `&period_type=eq.${encodeURIComponent(period)}`;
+    const url = `${SUPABASE_URL}/rest/v1/financials${filter}&select=fy_end_date,value::text,unit,period_type,value_check,included_in_bulk_download&fy_end_date=not.is.null${periodFilter}&order=fy_end_date.asc,published_at.desc.nullslast,id.desc`;
     const rows = [];
     const limit = 500;
     for (let offset = 0; ; offset += limit) {

@@ -162,6 +162,13 @@ function CompanyCellRenderer(params) {
           {tag}
         </Box>
       )}
+      {params.data?.__qualityWarnings && !params.node?.rowPinned && (
+        <Tooltip title={[...new Set(Object.values(params.data.__qualityWarnings).flat())].join(" ")} arrow>
+          <Box component="span" tabIndex={0} sx={{ color: "#8a4b00", fontSize: 10.5, fontWeight: 600, flexShrink: 0 }}>
+            Source warning
+          </Box>
+        </Tooltip>
+      )}
     </Box>
   );
 }
@@ -436,9 +443,14 @@ function ProRataTable({ loading, data, paywall, editable, onSaveQuantity, onRetr
           if (shouldBlurRows) return "";
           return params.value === UNAVAILABLE ? "No amounts to total" : String(params.value);
         }
+        const warnings = col.name === "Company"
+          ? Object.values(params.data?.__qualityWarnings || {}).flat()
+          : params.data?.__qualityWarnings?.[col.name] || [];
+        const warning = [...new Set(warnings)].join(" ");
         if (canShowHistory(params, col.historyTag)) {
-          return `${params.value} - View ${historyTitle(col.historyTag, col.name)} history`;
+          return `${params.value} - View ${historyTitle(col.historyTag, col.name)} history${warning ? `. ${warning}` : ""}`;
         }
+        if (warning) return `${params.value}. ${warning}`;
         // The bubble explains this cell; a second, native tooltip would repeat it.
         if (bankExplanationFor(col.name, params.data, params.value)) return "";
         if (params.data?.__loadFailed) return LOAD_FAILED_TOOLTIP;

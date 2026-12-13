@@ -2,8 +2,18 @@ import { dataExchangeOf, splitAccountLabel, unsupportedMarketsOf } from "utils/p
 import { UNAVAILABLE, formatMoney } from "utils/reportCurrency";
 import secCompanyNames from "assets/sec-company-names.json";
 
-// dashboard.financials holds U.S. listings, which report in U.S. dollars.
+// Older rows had no currency metadata. New statements keep their reported currency.
 const US_DATA_CURRENCY = "USD";
+const BALANCE_TAGS = new Set(["Assets", "Liabilities", "Equity", "CashAndEquivalents"]);
+const isReportPeriod = ({ tag, period_type: period }) =>
+  BALANCE_TAGS.has(tag) ? period !== "ttm" : !period || period === "annual";
+
+const sourceWarnings = (financial) => [
+  ...(financial?.value_check === false
+    ? ["SimFin reported a failed value check. These figures may be inconsistent."] : []),
+  ...(financial?.included_in_bulk_download === false
+    ? ["SimFin excludes this statement from its bulk downloads."] : []),
+];
 
 export function getFinancialAccounts(accounts, getLogo) {
   return (Array.isArray(accounts) ? accounts : [])
@@ -44,7 +54,14 @@ export function createFinancialRow(
   report,
   source = { currency: US_DATA_CURRENCY }
 ) {
-  const { currency, companyName, isBank } = source;
+  const { companyName, isBank } = source;
+  // A U.S. listing may report in another currency. Prefer the newest monetary figure
+  // used by this report; legacy records and the Canadian adapter use source.currency.
+  const monetary = (Array.isArray(financials) ? financials : [])
+    .filter(({ tag, value, unit }) => Object.values(report.fields).includes(tag) && value != null && unit)
+    .filter(isReportPeriod)
+    .sort((a, b) => String(b.fy_end_date).localeCompare(String(a.fy_end_date)))[0];
+  const currency = monetary?.unit || source.currency;
   const quantity = parseFloat(Quantity);
   const row = Object.fromEntries(report.columns.map(({ name }) => [name, UNAVAILABLE]));
   // Row metadata, not a column: lets the table explain a bank's missing profit lines.
@@ -64,12 +81,15 @@ export function createFinancialRow(
   if (!Array.isArray(financials) || !currency) return row;
   row.Currency = currency;
 
-  // Each reported tag uses its latest non-null fiscal-year value independently.
+  // Balance sheets use the latest snapshot. Flow metrics and ownership shares stay
+  // annual, even if a reader supplies all periods instead of the latest-values view.
   const requiredTags = new Set(["SharesOutstanding", ...Object.values(report.fields)]);
   const tags = {};
   for (const financial of financials) {
     const { tag, value, fy_end_date } = financial;
     if (!requiredTags.has(tag) || value == null) continue;
+    if (!isReportPeriod(financial)) continue;
+    if (tag !== "SharesOutstanding" && financial.unit && financial.unit !== currency) continue;
     if (!tags[tag] || new Date(fy_end_date) > new Date(tags[tag].fy_end_date)) {
       tags[tag] = financial;
     }
@@ -87,6 +107,15 @@ export function createFinancialRow(
     if (row[name] !== UNAVAILABLE && tags[tag].fy_end_date) periods[name] = tags[tag].fy_end_date;
   }
   if (Object.keys(periods).length) row.__periods = periods;
+  const warnings = {};
+  const shareWarnings = sourceWarnings(tags.SharesOutstanding);
+  if (shareWarnings.length) warnings["Ownership Share"] = shareWarnings;
+  for (const [name, tag] of Object.entries(report.fields)) {
+    if (row[name] === UNAVAILABLE) continue;
+    const reasons = [...new Set([...shareWarnings, ...sourceWarnings(tags[tag])])];
+    if (reasons.length) warnings[name] = reasons;
+  }
+  if (Object.keys(warnings).length) row.__qualityWarnings = warnings;
   return row;
 }
 

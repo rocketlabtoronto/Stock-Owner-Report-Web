@@ -11,12 +11,18 @@ const TITLES = {
 
 export const historyTitle = (tag, column) => TITLES[tag] || column;
 
-export async function loadFinancialHistory({ ticker, exchange, tag }, signal) {
+export const isBalanceSheetTag = (tag) =>
+  ["Assets", "Liabilities", "Equity", "CashAndEquivalents"].includes(tag);
+
+export async function loadFinancialHistory({ ticker, exchange, tag, periodType }, signal) {
   const provider = exchange === "TSX" ? atlantisService : supabaseService;
-  const rows = await provider.getFinancialHistory({ ticker, exchange, tag }, signal);
+  const rows = await provider.getFinancialHistory({ ticker, exchange, tag, ...(periodType ? { periodType } : {}) }, signal);
   const units = new Map();
   const dates = new Set();
-  for (const { fy_end_date: date, value, unit } of rows) {
+  for (const { fy_end_date: date, value, unit, period_type, value_check, included_in_bulk_download } of rows) {
+    const period = periodType || (isBalanceSheetTag(tag) ? "all" : "annual");
+    if (period !== "all" && period_type && period_type !== period) continue;
+    if (period === "all" && isBalanceSheetTag(tag) && period_type === "ttm") continue;
     const time = Date.parse(date);
     if (!Number.isFinite(time)) continue;
     dates.add(time);
@@ -27,7 +33,10 @@ export async function loadFinancialHistory({ ticker, exchange, tag }, signal) {
     if (!units.has(label)) units.set(label, new Map());
     const points = units.get(label);
     // Supabase orders revisions newest first within each period. Keep the first usable one.
-    if (!points.has(time)) points.set(time, { time, exact: value, value: Number(value) });
+    if (!points.has(time)) points.set(time, {
+      time, exact: value, value: Number(value),
+      ...(value_check === false || included_in_bulk_download === false ? { sourceWarning: true } : {}),
+    });
   }
   const timeline = [...dates].sort((a, b) => a - b);
   // Never connect a missing observation or combine figures in different reporting currencies.

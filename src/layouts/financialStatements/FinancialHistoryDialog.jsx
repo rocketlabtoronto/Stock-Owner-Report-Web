@@ -6,7 +6,11 @@ import {
   CircularProgress,
   Dialog,
   DialogContent,
+  FormControl,
   IconButton,
+  InputLabel,
+  MenuItem,
+  Select,
   Typography,
 } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
@@ -19,7 +23,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { loadFinancialHistory } from "./financialHistory";
+import { isBalanceSheetTag, loadFinancialHistory } from "./financialHistory";
 
 const dateLabel = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -31,7 +35,7 @@ const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFra
 const axis = { fill: "#516173", fontSize: 11 };
 const blue = "#165caf";
 
-function HistoryPlot({ points, unit, title }) {
+function HistoryPlot({ points, unit, title, periodLabel }) {
   const shares = unit === "shares";
   const number = new Intl.NumberFormat("en-US", {
     ...(shares ? {} : { style: "currency", currency: unit }),
@@ -61,7 +65,7 @@ function HistoryPlot({ points, unit, title }) {
             data={points}
             margin={{ left: 0, right: 22, top: 10, bottom: 4 }}
             accessibilityLayer
-            title={`${title} by fiscal year end`}
+            title={`${title} by reporting date`}
           >
             <CartesianGrid vertical={false} stroke="#e1e7ed" />
             <XAxis
@@ -112,7 +116,7 @@ function HistoryPlot({ points, unit, title }) {
         </ResponsiveContainer>
       </Box>
       <Typography align="center" sx={{ color: "#516173", fontSize: 12 }}>
-        Fiscal year end
+        {periodLabel}
       </Typography>
     </Box>
   );
@@ -122,6 +126,7 @@ HistoryPlot.propTypes = {
   points: PropTypes.array.isRequired,
   unit: PropTypes.string.isRequired,
   title: PropTypes.string.isRequired,
+  periodLabel: PropTypes.string.isRequired,
 };
 
 export default function FinancialHistoryDialog({ selection, onClose }) {
@@ -129,10 +134,13 @@ export default function FinancialHistoryDialog({ selection, onClose }) {
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
   const { company, exchange, tag, title } = selection;
+  const snapshot = isBalanceSheetTag(tag);
+  const [periodType, setPeriodType] = useState(snapshot ? "all" : "annual");
+  const periodName = periodType === "all" ? "snapshot" : periodType;
   useEffect(() => {
     const controller = new AbortController();
     setResult(null);
-    loadFinancialHistory(selection, controller.signal).then(
+    loadFinancialHistory({ ...selection, periodType }, controller.signal).then(
       (series) => {
         if (!controller.signal.aborted) setResult({ series });
       },
@@ -141,7 +149,7 @@ export default function FinancialHistoryDialog({ selection, onClose }) {
       }
     );
     return () => controller.abort();
-  }, [selection, attempt]);
+  }, [selection, attempt, periodType]);
   return (
     <Dialog
       open
@@ -188,6 +196,20 @@ export default function FinancialHistoryDialog({ selection, onClose }) {
         </IconButton>
       </Box>
       <DialogContent sx={{ px: { xs: 2, sm: 3 }, pb: 2.5 }}>
+        {exchange === "US" && (
+          <FormControl size="small" sx={{ mt: 2, minWidth: 170 }}>
+            <InputLabel id={`${heading}-period`}>Reporting period</InputLabel>
+            <Select labelId={`${heading}-period`} label="Reporting period" value={periodType}
+              onChange={(event) => setPeriodType(event.target.value)}>
+              {snapshot && <MenuItem value="all">All snapshots</MenuItem>}
+              <MenuItem value="annual">Annual</MenuItem>
+              <MenuItem value="quarterly">Quarterly</MenuItem>
+              {!snapshot && <MenuItem value="cumulative">Year to date</MenuItem>}
+              {!snapshot && <MenuItem value="ttm">Trailing twelve months</MenuItem>}
+              <MenuItem value="unknown">Unclassified</MenuItem>
+            </Select>
+          </FormControl>
+        )}
         {!result || result.error || !result.series.length ? (
           <Box
             role={result?.error ? "alert" : "status"}
@@ -203,17 +225,23 @@ export default function FinancialHistoryDialog({ selection, onClose }) {
             {!result && <CircularProgress size={24} aria-label="Loading chart" />}
             <Typography variant="body2">
               {!result
-                ? "Loading annual history..."
+                ? `Loading ${periodName} history...`
                 : result.error
                 ? "Could not load this company's history."
-                : "No annual values are available for this metric."}
+                : `No ${periodName} values are available for this metric.`}
             </Typography>
             {result?.error && <Button onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}
           </Box>
         ) : (
           <>
+            {result.series.some(({ points }) => points.some(({ sourceWarning }) => sourceWarning)) && (
+              <Typography role="status" sx={{ color: "#8a4b00", fontSize: 12, mt: 2 }}>
+                Some statements have source warnings: SimFin reported a failed value check or excluded them from bulk downloads.
+              </Typography>
+            )}
             {result.series.map(({ unit, points }) => (
-              <HistoryPlot key={unit} points={points} unit={unit} title={title} />
+              <HistoryPlot key={unit} points={points} unit={unit} title={title}
+                periodLabel={snapshot ? "Reporting date" : "Period end"} />
             ))}
             <Typography
               sx={{
@@ -226,7 +254,7 @@ export default function FinancialHistoryDialog({ selection, onClose }) {
             >
               {exchange === "TSX" && tag === "SharesOutstanding"
                 ? "Estimated for each period from market capitalization divided by share price. Source: Atlantis Data Solutions."
-                : "Annual company figures, not prorated to your holding."}
+                : `${snapshot ? "Company balance sheet snapshots" : `${periodName[0].toUpperCase()}${periodName.slice(1)} company figures`}, not prorated to your holding.`}
             </Typography>
           </>
         )}

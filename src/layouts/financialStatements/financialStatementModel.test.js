@@ -76,6 +76,68 @@ test("income statement maps all report fields and writes large ownership ratios 
   });
 });
 
+test("quarterly snapshots coexist with annual flows and shares without changing ownership basis", () => {
+  const rows = [
+    { ...financial("SharesOutstanding", 1000, "2025-12-31"), period_type: "annual" },
+    { ...financial("SharesOutstanding", 500, "2026-09-30"), period_type: "quarterly" },
+    { ...financial("Assets", 40000, "2026-09-30"), period_type: "quarterly", unit: "EUR" },
+    { ...financial("Revenue", 20000, "2025-12-31"), period_type: "annual", unit: "EUR" },
+    { ...financial("Revenue", 9000, "2026-09-30"), period_type: "quarterly", unit: "USD" },
+  ];
+  expect(createFinancialRow(holding, rows, balanceSheet)).toMatchObject({
+    Assets: "€400", Currency: "EUR", "Ownership Share": "~ 1 in 100 shares",
+    __periods: { Assets: "2026-09-30" },
+  });
+  expect(createFinancialRow(holding, rows, incomeStatement)).toMatchObject({
+    Revenue: "€200", Currency: "EUR", "Ownership Share": "~ 1 in 100 shares",
+    __periods: { Revenue: "2025-12-31" },
+  });
+});
+
+test("source flags are retained on selected displayed figures and propagate from the shares denominator", () => {
+  const row = createFinancialRow(holding, [
+    { ...financial("SharesOutstanding", 1000), value_check: false },
+    { ...financial("Assets", 40000, "2026-09-30"), period_type: "quarterly", included_in_bulk_download: false },
+    { ...financial("Equity", 10000, "2020-12-31"), value_check: false },
+    financial("Equity", 11000),
+  ], balanceSheet);
+  expect(row.Assets).toBe("$400");
+  expect(row.__qualityWarnings.Assets).toHaveLength(2);
+  expect(row.__qualityWarnings["Ownership Share"]).toHaveLength(1);
+  expect(row.__qualityWarnings.Equity).toHaveLength(1);
+});
+
+test("PG-like all-period records use quarterly balance sheets, annual weighted shares and annual income", () => {
+  const pg = { Symbol: "PG", Quantity: "23337", Market: "NYSE" };
+  const metric = (tag, value, date, period, unit = "USD", flags = {}) => ({
+    tag, value, fy_end_date: date, period_type: period, unit, ...flags,
+  });
+  const rows = [
+    metric("SharesOutstanding", "2333700000", "2026-06-30", "annual", "shares"),
+    metric("SharesOutstanding", "2250000000", "2026-09-30", "quarterly", "shares"),
+    metric("SharesOutstanding", "2320000000", "2026-09-30", "ttm", "shares"),
+    metric("Assets", "122101000000", "2026-09-30", "quarterly", "USD", { value_check: false, included_in_bulk_download: false }),
+    metric("Assets", "999999000000", "2026-12-01", "ttm", "EUR"),
+    metric("Equity", "-1000000000", "2026-09-30", "quarterly", "USD", { value_check: false }),
+    metric("Revenue", "87032000000", "2026-06-30", "annual"),
+    metric("Revenue", "22000000000", "2026-09-30", "quarterly"),
+    metric("Revenue", "88000000000", "2026-09-30", "ttm"),
+  ];
+  const balance = createFinancialRow(pg, rows, balanceSheet);
+  expect(balance).toMatchObject({
+    Currency: "USD", Assets: "$1,221,010", Equity: "-$10,000",
+    "Ownership Share": "~ 1 in 100,000 shares",
+    __periods: { Assets: "2026-09-30", Equity: "2026-09-30" },
+  });
+  expect(balance.__qualityWarnings.Assets).toHaveLength(2);
+  expect(balance.__qualityWarnings.Equity).toHaveLength(1);
+  expect(createFinancialRow(pg, rows, incomeStatement)).toMatchObject({
+    Currency: "USD", Revenue: "$870,320", "Ownership Share": "~ 1 in 100,000 shares",
+    __periods: { Revenue: "2026-06-30" },
+  });
+  expect(buildTotalRows(balanceSheet.columns, [balance])[0].Equity).toBe("-$10,000");
+});
+
 test.each([balanceSheet, incomeStatement])(
   "both reports show shares owned and ownership share as separate columns with one rounding rule",
   (report) => {

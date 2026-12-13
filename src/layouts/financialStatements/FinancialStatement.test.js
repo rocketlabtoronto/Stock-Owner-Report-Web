@@ -178,7 +178,7 @@ test("the reporting period follows the figures shown, with each company's date w
   ];
   const { rerender } = render(<FinancialStatement report={balanceSheet} />);
   expect(screen.getByTestId("reporting-period").textContent).toBe(
-    "As of fiscal year-ends between December 31, 2023 and May 31, 2026"
+    "As of reporting dates between December 31, 2023 and May 31, 2026"
   );
   fireEvent.click(screen.getByRole("button", { name: "Dates by company" }));
   const dates = within(screen.getByRole("dialog", { name: "Balance sheet date by company" }));

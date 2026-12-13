@@ -35,7 +35,7 @@ test("groups companies by the dates behind their figures, newest first", () => {
 test.each([
   ["instant", ["2025-12-31"], "As of", ["2025-12-31"]],
   ["duration", ["2026-05-31"], "For the year ended", ["2026-05-31"]],
-  ["instant", ["2026-05-31", "2021-12-31"], "As of fiscal year-ends between", ["2021-12-31", "2026-05-31"]],
+  ["instant", ["2026-05-31", "2021-12-31"], "As of reporting dates between", ["2021-12-31", "2026-05-31"]],
   ["duration", ["2026-05-31", "2024-12-31", "2021-12-31"], "For fiscal years ended between", ["2021-12-31", "2026-05-31"]],
 ])("a %s statement dated %j reads \"%s\"", (periodType, dates, lead, shown) => {
   const groups = dates.map((date) => ({ date, companies: [] }));

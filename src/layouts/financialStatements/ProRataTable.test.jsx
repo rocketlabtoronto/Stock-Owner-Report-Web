@@ -43,11 +43,39 @@ test.each([
   act(() => column.onCellClicked(params));
   const dialog = screen.getByRole("dialog", { name: title });
   expect(dialog.textContent).toContain("NVIDIA (NVDA)");
-  expect(read.mock.calls[0][0]).toEqual({ ticker: "NVDA", exchange: "US", tag });
+  expect(read.mock.calls[0][0]).toEqual({ ticker: "NVDA", exchange: "US", tag,
+    periodType: ["Assets", "Liabilities", "Equity", "CashAndEquivalents"].includes(tag) ? "all" : "annual" });
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-  await screen.findByText("No annual values are available for this metric.");
+  await screen.findByText(`No ${tag === "CashAndEquivalents" ? "snapshot" : "annual"} values are available for this metric.`);
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("source warnings are visible beside the company and in the affected amount tooltip", () => {
+  const warning = "SimFin reported a failed value check. These figures may be inconsistent.";
+  const rows = [{ Company: "Procter & Gamble (PG)", Currency: "USD", Assets: "$1",
+    __qualityWarnings: { Assets: [warning] }, __holding: { ticker: "PG", dataExchange: "US" } }];
+  render(<ProRataTable loading={false} data={{ columns: balanceSheet.columns, rows }} />);
+  const company = mockGridProps.columnDefs.find(({ field }) => field === "Company");
+  const { cellRenderer: CompanyCell } = company;
+  render(<CompanyCell value={rows[0].Company} data={rows[0]} node={{}} />);
+  expect(screen.getByText("Source warning")).toBeTruthy();
+  const assets = mockGridProps.columnDefs.find(({ field }) => field === "Assets");
+  expect(assets.tooltipValueGetter({ value: "$1", data: rows[0], node: {} })).toContain(warning);
+});
+
+test("history period selection refetches quarterly flow values separately from annual values", async () => {
+  const read = jest.spyOn(supabaseService, "getFinancialHistory").mockResolvedValue([]);
+  const row = { Company: "PG", Currency: "USD", Revenue: "$1",
+    __holding: { ticker: "PG", dataExchange: "US" } };
+  render(<ProRataTable loading={false} data={{ columns: incomeStatement.columns, rows: [row] }} />);
+  const revenue = mockGridProps.columnDefs.find(({ field }) => field === "Revenue");
+  act(() => revenue.onCellClicked({ data: row, value: row.Revenue, node: { rowIndex: 0 } }));
+  await screen.findByText("No annual values are available for this metric.");
+  fireEvent.mouseDown(screen.getByLabelText("Reporting period"));
+  fireEvent.click(screen.getByRole("option", { name: "Quarterly" }));
+  await screen.findByText("No quarterly values are available for this metric.");
+  expect(read.mock.calls.map(([filter]) => filter.periodType)).toEqual(["annual", "quarterly"]);
 });
 
 test("money columns reserve space for holdings and currency totals beside pinned actions", () => {

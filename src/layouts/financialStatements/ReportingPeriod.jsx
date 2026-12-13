@@ -169,7 +169,7 @@ export default function ReportingPeriod({ rows, periodType, showBreakdown = true
           }}
         >
           {instant
-            ? "Each figure is the company's latest year-end amount. Where dates differ, the Total adds positions at different dates."
+            ? "Each figure is the company's latest reported balance sheet snapshot. Where dates differ, the Total adds positions at different dates."
             : "Each figure is the company's latest annual amount. Where fiscal years differ, the Total adds figures from different years."}
         </Typography>
       </Popover>
