@@ -57,6 +57,7 @@ const initial = { q: "", group: "", verification: "", stage: "", status: "", due
 const pageSize = 20;
 const fullName = (c) => [c.firstName, c.lastName].filter(Boolean).join(" ") || "Unnamed contact";
 const empty = "—";
+const cStatus = (contact) => (contact.consentOnFile ? "On file" : "Not on file");
 const contactStatus = (c) => (c.suppressed ? "Suppressed" : c.paused ? "Paused" : human(c.status));
 
 function ContactDetail({ contact, close, refresh }) {
@@ -158,9 +159,9 @@ function ContactDetail({ contact, close, refresh }) {
         )}
       </Box>
       <Typography variant="subtitle1" component="h4" my={1}>
-        Outreach consent
+        C
       </Typography>
-      <Chip label={c.consentOnFile ? "Consent on file" : "No valid consent on file"} />
+      <Chip label={cStatus(c)} />
       <Hint>Read-only. SOR checks the consent record for this email address and outreach group.</Hint>
     </Drawer>
   );
@@ -286,7 +287,7 @@ export default function Contacts({ active }) {
                 {c.email || empty} · {c.verification || "Unknown verification"}
               </Hint>
               <Box sx={{ my: 1.25, p: 1, borderRadius: 1, bgcolor: "background.default" }}>
-                <Hint>{c.consentOnFile ? "Consent on file" : "No valid consent on file"}</Hint>
+                <Hint>C: {cStatus(c)}</Hint>
                 <Typography variant="subtitle2">Next action · {contactStatus(c)}</Typography>
                 <Hint>
                   {c.nextAt
@@ -309,7 +310,7 @@ export default function Contacts({ active }) {
                     "Contact",
                     "Role and company",
                     "Group",
-                    "Outreach consent",
+                    "C",
                     "SendCount",
                     "Last send",
                     "Next action",
@@ -339,7 +340,7 @@ export default function Contacts({ active }) {
                       {groups[c.group] || "Unassigned"}
                       <Hint>{c.verification}</Hint>
                     </TableCell>
-                    <TableCell>{c.consentOnFile ? "Consent on file" : "No valid consent on file"}</TableCell>
+                    <TableCell>{cStatus(c)}</TableCell>
                     <TableCell>{c.sendcount ?? empty}</TableCell>
                     <TableCell>{dateLabel(c.lastAt)}</TableCell>
                     <TableCell>

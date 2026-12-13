@@ -250,7 +250,8 @@ test("contact drawer shows read-only consent from the server", async () => {
   tab("Contacts");
   fireEvent.click(await screen.findByText("Sam Lee"));
   const drawer = within(await screen.findByRole("dialog"));
-  expect(drawer.getByText("No valid consent on file")).toBeTruthy();
+  expect(drawer.getByRole("heading", { name: "C" })).toBeTruthy();
+  expect(drawer.getByText("Not on file")).toBeTruthy();
   expect(drawer.queryByRole("switch")).toBeNull();
   expect(drawer.queryByRole("button", { name: "Save basis" })).toBeNull();
 });
