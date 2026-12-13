@@ -60,7 +60,6 @@ function inspect(s: State, c: Contact, at: number, idx: ReturnType<typeof index>
   if (c.dispatchHold) return hold("Submission unconfirmed. Review Sent Items.");
   if (c.mirrorHold || idx.pending.has(c.id))
     return hold("HubSpot update outstanding. Review CRM sync.");
-  if (c.otherSequence) return hold("Active external sequence");
   if (!validEmail(email)) return hold("Valid email address required");
   if (idx.duplicates.has(email) || (idx.used.has(email) && idx.used.get(email) !== c.id))
     return hold("Duplicate address or previous sequence");

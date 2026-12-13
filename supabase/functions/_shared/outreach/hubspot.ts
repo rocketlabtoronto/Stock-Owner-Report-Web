@@ -16,7 +16,6 @@ const basic = [
   "jobtitle",
   "sendcount",
   "hs_email_optout",
-  "hs_sequences_is_enrolled",
   "sor_introduction_source",
   "sor_prospect_research",
   "personalized_sor_pitch",
@@ -124,7 +123,6 @@ function fromHubSpot(record: RecordRow, portal: string): Contact {
     pitch: p.personalized_sor_pitch || "",
     optOut: Object.keys(p).some((k) => /^hs_email_optout($|_)/.test(k) && p[k] === "true"),
     bounced: bounceReasons.some((name) => !!p[name]),
-    otherSequence: p.hs_sequences_is_enrolled === "true",
     hubspotUrl: /^\d+$/.test(portal)
       ? "https://app.hubspot.com/contacts/" + portal + "/record/0-1/" + record.id
       : "",

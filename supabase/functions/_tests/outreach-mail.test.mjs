@@ -27,7 +27,6 @@ const defs = [
     "jobtitle",
     "hs_email_optout",
     "hs_email_hard_bounce_reason",
-    "hs_sequences_is_enrolled",
     "sor_introduction_source",
     "sor_prospect_research",
     "personalized_sor_pitch",
@@ -287,6 +286,16 @@ test("blank and unverified addresses qualify but malformed and bounced addresses
   assert.equal(h.sent.length, 2);
   assert.equal(h.remote[1].properties.sendcount, "1");
   assert.equal(h.remote[2].properties.sendcount, "1");
+});
+
+test("external sequence enrollment does not block a contact that passes the SOR checks", async () => {
+  const h = harness();
+  h.add(1);
+  h.state.contacts[1].otherSequence = true;
+  h.remote[1].properties.hs_sequences_is_enrolled = "true";
+  await h.deliver();
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.remote[1].properties.sendcount, "1");
 });
 
 test("actual Monday submission plus five calendar days targets Saturday, late follow-up shifts next due date across DST", async () => {
