@@ -63,6 +63,31 @@ const families = {
   crm: ["outbox", "sync"],
   research: ACTIVE,
 } as const;
+// pg_net stores pending headers. Bind each signature to a single job family and short window.
+async function verifyPulse(header: string, family: unknown, secret: string, now: Date) {
+  if (secret.length < 32 || typeof family !== "string" || !Object.hasOwn(families, family))
+    return false;
+  const parts = /^v1\.(\d{10})\.([0-9a-f]{64})$/.exec(header);
+  if (!parts) return false;
+  const age = now.getTime() - Number(parts[1]) * 1000;
+  if (age < -5000 || age > 55000) return false;
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"]
+  );
+  const signature = Uint8Array.from(parts[2].match(/../g)!, (pair) => parseInt(pair, 16));
+  return crypto.subtle.verify(
+    "HMAC",
+    key,
+    signature,
+    enc.encode("outreach:v1:tick:" + family + ":" + parts[1])
+  );
+}
+
 // A request processes just one short slice per task. The next cron call resumes from the
 // checked-in cursors. Payment and message reservations are independent of this pulse.
 async function tick(deps: Dependencies, rpc: Rpc, family: keyof typeof families) {
@@ -148,7 +173,10 @@ export function handler(deps: Dependencies) {
         if (origin || env("OUTREACH_RUNNER_TOKEN") === env("OUTREACH_WORKER_TOKEN"))
           return denied();
         if (worker !== null) {
-          if (body.action !== "tick" || !(await matches(worker, env("OUTREACH_WORKER_TOKEN"))))
+          if (
+            body.action !== "tick" ||
+            !(await verifyPulse(worker, body.family, env("OUTREACH_WORKER_TOKEN"), deps.now()))
+          )
             return denied();
           return reply(200, await tick(deps, rpc, body.family));
         }

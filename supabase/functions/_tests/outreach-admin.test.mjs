@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { createHmac } from "node:crypto";
 import assert from "node:assert/strict";
 import { readAdminConfig, signAdminToken, ADMIN_TOKEN_TTL_MS } from "../_shared/admin-auth.ts";
 import { handler, makeContext } from "../_shared/outreach/handler.ts";
@@ -89,7 +90,11 @@ function setup(overrides = {}) {
 test("admin, worker and research credentials are isolated, including token expiry", async () => {
   const { send, calls, advance, ctx } = setup();
   const admin = { "x-admin-token": (await signAdminToken(readAdminConfig(ctx.env), clock)).token };
-  const worker = { "x-outreach-worker": env.OUTREACH_WORKER_TOKEN };
+  const stamp = clock / 1000;
+  const mac = createHmac("sha256", env.OUTREACH_WORKER_TOKEN)
+    .update("outreach:v1:tick:delivery:" + stamp)
+    .digest("hex");
+  const worker = { "x-outreach-worker": "v1." + stamp + "." + mac };
   const runner = { "x-outreach-runner": env.OUTREACH_RUNNER_TOKEN };
   for (const h of [{}, runner, worker, { ...admin, ...runner }, { "x-admin-token": "invalid" }])
     assert.equal((await send({ action: "dashboard" }, h)).status, 401);
@@ -108,7 +113,12 @@ test("admin, worker and research credentials are isolated, including token expir
   assert.equal(page.mail, undefined);
   assert.equal(page.research, undefined);
   assert.equal((await send({ action: "pause", paused: false }, admin)).status, 200);
-  assert.equal((await send({ action: "tick", family: "delivery" }, worker)).status, 200);
+  const tick = { action: "tick", family: "delivery" };
+  assert.equal((await send(tick, { "x-outreach-worker": env.OUTREACH_WORKER_TOKEN })).status, 401);
+  assert.equal((await send({ ...tick, family: "research" }, worker)).status, 401);
+  assert.equal((await send(tick, worker)).status, 200);
+  advance(56000);
+  assert.equal((await send(tick, worker)).status, 401);
   assert.equal((await send({ action: "claim" }, runner)).status, 400);
   advance(ADMIN_TOKEN_TTL_MS);
   assert.equal(

@@ -162,7 +162,11 @@ function harness() {
         return json({ value: rows, "@odata.deltaLink": url.href });
       }
       assert.equal(url.hostname, "api.hubapi.com");
-      if (url.pathname.endsWith("/properties/contacts")) return json({ results: defs });
+      if (url.pathname.endsWith("/properties/contacts"))
+        return json({ results: control.definitions ?? defs });
+      if (method === "GET") {
+        (control.fields ??= []).push(url.searchParams.get("properties").split(","));
+      }
       if (url.pathname.endsWith("/objects/contacts")) {
         if (method === "GET") return json({ results: Object.values(remote) });
         const id = String(Object.keys(remote).length + 1);
@@ -568,4 +572,44 @@ test("later reply to the first message hands off without resetting the accepted 
   h.set(last);
   await h.deliver();
   assert.equal(h.sent.length, 2);
+});
+
+const legacyBounce = "hs_email_hard_bounce_reason";
+const enumBounce = "hs_email_hard_bounce_reason_enum";
+const withoutBounce = defs.filter((d) => d.name !== legacyBounce);
+for (const fields of [[enumBounce], [legacyBounce], [enumBounce, legacyBounce]]) {
+  test("read and suppress using the available bounce fields " + fields.join(", "), async () => {
+    const h = harness();
+    h.control.definitions = [
+      ...withoutBounce,
+      ...fields.map((name) => ({ name, type: name === enumBounce ? "enumeration" : "string" })),
+    ];
+    fields.forEach((field, i) => {
+      h.add(i + 1).properties[field] = "UNKNOWN_USER";
+    });
+    const late = h.add(3);
+    late.properties[fields[0]] = "";
+    await h.ready();
+    assert.deepEqual(h.state.mail.schemaErrors, []);
+    fields.forEach((_, i) => assert.ok(h.state.mail.suppressions[address(i + 1)]));
+    assert.equal(h.state.contacts[3].bounced, false);
+    late.properties[fields.at(-1)] = "OTHER";
+    await h.tick("mail");
+    assert.ok(h.state.mail.suppressions[address(3)]);
+    assert.equal(h.sent.length, 0);
+    assert.equal(h.control.fields.length, 2);
+    for (const requested of h.control.fields)
+      assert.deepEqual(requested.filter((key) => key.startsWith(legacyBounce)), fields);
+  });
+}
+
+test("missing both bounce fields prevents dispatch and import while keeping CRM browsing", async () => {
+  const h = harness();
+  h.add(1);
+  h.control.definitions = withoutBounce;
+  await h.deliver();
+  assert.match(h.state.mail.health.hubspot, /Missing hard bounce reason/);
+  assert.equal(h.control.fields[0].some((key) => key.startsWith(legacyBounce)), false);
+  assert.equal(h.sent.length, 0);
+  await assert.rejects(importContact(h.ctx, { email: address(2), group: "talks" }), /definitions/);
 });

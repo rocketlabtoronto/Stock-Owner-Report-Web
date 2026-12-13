@@ -1,5 +1,6 @@
 // Only in-memory PostgreSQL. No hosted URL, Docker, network or project credentials.
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
@@ -8,7 +9,8 @@ import { initialState } from "../supabase/functions/_shared/outreach/admin.ts";
 
 const require = createRequire(resolve(process.argv[2] || ".", "package.json"));
 const { PGlite } = require("@electric-sql/pglite");
-const db = new PGlite();
+const { pgcrypto } = require("@electric-sql/pglite/contrib/pgcrypto");
+const db = new PGlite({ extensions: { pgcrypto } });
 const migration = readFileSync(
   new URL("../supabase/migrations/20261213093036_outreach_queue.sql", import.meta.url),
   "utf-8"
@@ -142,6 +144,8 @@ try {
   );
   // Parse and execute the separate operator script with inert in-memory extension substitutes.
   await db.exec(`reset role;
+    create schema extensions;
+    create extension pgcrypto with schema extensions;
     create schema vault;
     create schema cron;
     create schema net;
@@ -152,7 +156,7 @@ try {
     create function cron.schedule(text,text,text) returns void language sql as
       $$ insert into cron.jobs values($1,$2,$3); $$;
     create function net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds int)
-      returns jsonb language sql as $$ select body; $$;`);
+      returns jsonb language sql as $$ select body || jsonb_build_object('auth',headers->>'x-outreach-worker'); $$;`);
   await db.exec(readFileSync(new URL("outreach-cron.sql", import.meta.url), "utf8"));
   const jobs = await db.query("select * from cron.jobs order by name");
   assert.equal(jobs.rows.length, 3);
@@ -161,6 +165,13 @@ try {
     const data = (await db.query(job.command)).rows[0].http_post;
     assert.equal(data.action, "tick");
     assert.equal("sor-outreach-" + data.family, job.name);
+    const [prefix, stamp, signature] = data.auth.split(".");
+    assert.equal(prefix, "v1");
+    assert.ok(Math.abs(Number(stamp) * 1000 - Date.now()) < 10000);
+    const mac = createHmac("sha256", "test".repeat(8))
+      .update("outreach:v1:tick:" + data.family + ":" + stamp)
+      .digest("hex");
+    assert.equal(signature, mac);
   }
   console.log(
     "Outreach database checks passed: grants, RLS, inventory, ledger, conflicts, leases, retries, deduplication and simulated cron."

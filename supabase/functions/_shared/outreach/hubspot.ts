@@ -7,6 +7,7 @@ const enums: Record<string, string[]> = {
   sor_contact_verification: ["verified", "unverified", "bounced"],
   sor_outreach_priority: ["high", "medium", "low"],
 };
+const bounceReasons = ["hs_email_hard_bounce_reason_enum", "hs_email_hard_bounce_reason"];
 const basic = [
   "firstname",
   "lastname",
@@ -15,7 +16,6 @@ const basic = [
   "jobtitle",
   "sendcount",
   "hs_email_optout",
-  "hs_email_hard_bounce_reason",
   "hs_sequences_is_enrolled",
   "sor_introduction_source",
   "sor_prospect_research",
@@ -35,6 +35,8 @@ type Definition = {
 export function propertyErrors(defs: Definition[]): string[] {
   const errors: string[] = [];
   const map = new Map(defs.map((p) => [p.name, p]));
+  if (!bounceReasons.some((name) => map.has(name)))
+    errors.push("Missing hard bounce reason. Expected " + bounceReasons.join(" or "));
   for (const key of basic) {
     const def = map.get(key);
     if (!def) {
@@ -90,7 +92,13 @@ async function api(
 }
 
 function fields(s: State) {
-  return new URLSearchParams({ properties: [...basic, ...(s.mail.optoutFields || [])].join(",") });
+  return new URLSearchParams({
+    properties: [
+      ...basic,
+      ...(s.mail.bounceFields ?? bounceReasons),
+      ...(s.mail.optoutFields || []),
+    ].join(","),
+  });
 }
 
 function fromHubSpot(record: RecordRow, portal: string): Contact {
@@ -115,7 +123,7 @@ function fromHubSpot(record: RecordRow, portal: string): Contact {
     research: p.sor_prospect_research || "",
     pitch: p.personalized_sor_pitch || "",
     optOut: Object.keys(p).some((k) => /^hs_email_optout($|_)/.test(k) && p[k] === "true"),
-    bounced: !!p.hs_email_hard_bounce_reason,
+    bounced: bounceReasons.some((name) => !!p[name]),
     otherSequence: p.hs_sequences_is_enrolled === "true",
     hubspotUrl: /^\d+$/.test(portal)
       ? "https://app.hubspot.com/contacts/" + portal + "/record/0-1/" + record.id
@@ -187,10 +195,10 @@ export async function syncPage(ctx: Context, force = false) {
     if (force) throw new Error("HubSpot retry pending. Wait for the provider cooldown.");
     return;
   }
-  if (!force && s.mail.nextSync > now) return;
+  if (!force && s.mail.bounceFields && s.mail.nextSync > now) return;
   try {
     const mail = s.mail;
-    const check = force || !(mail.propertiesCheckedAt > now - 24 * 3_600_000);
+    const check = force || !mail.bounceFields || !(mail.propertiesCheckedAt > now - 24 * 3_600_000);
     if (check) {
       const defs: Definition[] = (await responseJSON(await api(ctx, "/properties/contacts")))
         .results;
@@ -198,9 +206,11 @@ export async function syncPage(ctx: Context, force = false) {
       if (!/^\d+$/.test(ctx.env("OUTREACH_HUBSPOT_PORTAL_ID")))
         errors.push("Configure HubSpot portal ID");
       const optoutFields = defs.map((d) => d.name).filter((k) => /^hs_email_optout_\d+$/.test(k));
-      Object.assign(mail, { optoutFields, propertiesCheckedAt: now, schemaErrors: errors });
+      const bounceFields = bounceReasons.filter((name) => defs.some((d) => d.name === name));
+      const audit = { optoutFields, bounceFields, propertiesCheckedAt: now, schemaErrors: errors };
+      Object.assign(mail, audit);
       await ctx.store.tx((state) => {
-        Object.assign(state.mail, { optoutFields, propertiesCheckedAt: now, schemaErrors: errors });
+        Object.assign(state.mail, audit);
         (state.mail.health ??= {}).hubspot = errors.join(". ") || "Properties checked";
       });
     }
