@@ -269,6 +269,26 @@ test("Talks demo: sourced business contact, review, CRM, permission, preview, ac
   assert.equal(remote[1].properties.sendcount, "1");
 });
 
+test("blank and unverified addresses qualify but malformed and bounced addresses remain blocked", async () => {
+  const h = harness();
+  for (let i = 1; i <= 5; i++) h.add(i);
+  for (const [id, value] of [[1, ""], [2, "unverified"], [3, "bounced"]]) {
+    h.state.contacts[id].verification = value;
+    h.remote[id].properties.sor_contact_verification = value;
+  }
+  h.state.contacts[4].email = "bad address";
+  h.remote[4].properties.email = "bad address";
+  h.state.contacts[5].bounced = true;
+  h.remote[5].properties.hs_email_hard_bounce_reason_enum = "UNKNOWN_USER";
+  assert.match(contactView(h.state, h.state.contacts[3], h.now()).reason, /Suppressed/);
+  assert.match(contactView(h.state, h.state.contacts[4], h.now()).reason, /Valid email/);
+  assert.match(contactView(h.state, h.state.contacts[5], h.now()).reason, /Suppressed/);
+  await h.deliver();
+  assert.equal(h.sent.length, 2);
+  assert.equal(h.remote[1].properties.sendcount, "1");
+  assert.equal(h.remote[2].properties.sendcount, "1");
+});
+
 test("actual Monday submission plus five calendar days targets Saturday, late follow-up shifts next due date across DST", async () => {
   const h = harness();
   h.add(1);

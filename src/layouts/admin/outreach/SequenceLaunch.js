@@ -61,7 +61,7 @@ export default function SequenceLaunch({ group, editing }) {
       <Box component="details" sx={{ mt: 1, fontSize: 14 }}>
         <Box component="summary" sx={{ cursor: "pointer", fontWeight: 600 }}>
           {blocked ? "Before sending (" + issues.length + ")" : "Sending checks"} · {plan.total}{" "}
-          {plan.total === 1 ? "contact" : "contacts"} · {plan.verified} verified
+          {plan.total === 1 ? "contact" : "contacts"}
         </Box>
         <Box mt={1}>
           <Hint>

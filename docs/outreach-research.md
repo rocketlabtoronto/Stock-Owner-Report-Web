@@ -8,7 +8,7 @@ All switches start off. Outreach **Pause all** also blocks new research, AI draf
 2. Decide on a research method per agent. Set `OUTREACH_RESEARCH_ENABLED=true` on the Edge Function only when ready. Configure the desired method below. The worker must be scheduled even for **Run once**. It reads approved work on its next research tick.
 3. In **Exploration → Edit limits**, set daily searches, candidates and minutes. Hosted calls also require positive token and USD limits. Set per-run limits in the agent settings. Saving a budget clears the provider billing/configuration hold, so first resolve its cause. Usage is retained.
 4. Release **Pause all** only after checking other schedules. Start with a single Talks run. Review every result, including the source, organizer role, actual public address and fit. A citation and quoted email are evidence for a human to check. The system does not independently establish identity or permission. Reject questionable records. Address edits must match the evidence.
-5. Enable CRM writes separately for **Approve for HubSpot**. Approval creates an unverified contact or links an existing identity. Existing records are preserved. Check sync before retrying a failed import. Record verification and a permitted outreach basis separately before considering a send.
+5. Enable CRM writes separately for **Approve for HubSpot**. Approval creates an unverified contact or links an existing identity. Existing records are preserved. Check sync before retrying a failed import. Record a permitted outreach basis before considering a send. A positive verification flag is not required; known bounces remain blocked.
 
 ### Scheduling and inventory
 

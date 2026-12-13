@@ -80,7 +80,7 @@ export function launchPlan(ctx: Context, s: State, group: Group, now: Date) {
       blockers.push("Review the introduction limit and available daily capacity in Scheduling.");
     else
       blockers.push(
-        "Review Contacts for verified email, matching send history and a documented outreach basis."
+        "Review Contacts for a valid email address, matching send history and a documented outreach basis."
       );
   }
   // Compare reviewed values inside the transaction. A background sync can change the
@@ -107,7 +107,6 @@ export function launchPlan(ctx: Context, s: State, group: Group, now: Date) {
     expected,
     next: preview.runs[0],
     total: contacts.length,
-    verified: contacts.filter((c) => c.verification === "verified").length,
     first: contacts.filter((c) => c.sendcount === 0).length,
     documented: contacts.filter((c) => !!c.basis && !!c.evidence?.trim()).length,
   };

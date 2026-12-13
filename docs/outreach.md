@@ -14,7 +14,7 @@ Open **/admin → Open outreach**. The operator signs in with the existing admin
 
 Runs repeat every 24 hours. The first follow-up waits five local calendar days and the second waits seven more. Missing first names use “there”. These presets are editable in **Scheduling**. The shared daily cap of 17 includes follow-ups. Out of Scope stays empty and cannot send.
 
-1. Open **Before sending** under the group selector. The projection assumes approval of the saved sequence. Verified email, zero prior sends and documented basis counts are separate checks. Open **Contacts** to review holds. Record evidence only where applicable and confirm history in HubSpot. A blank count is unknown.
+1. Open **Before sending** under the group selector. The projection assumes approval of the saved sequence. A valid email address, matching send history and a documented outreach basis are separate checks. A positive verification flag is not required; known bounces and opt-outs remain blocked. Open **Contacts** to review holds. Record evidence only where applicable and confirm history in HubSpot. A blank count is unknown.
 2. Edit any stage, **Save draft** and **Preview email**. If an already published stage has pending edits, publish that revision separately before restarting. The usual manual publication and scheduling controls are still available.
 3. After the server and contact checks pass, **Start Talks** opens a review of all active stages. **Approve and schedule** publishes missing stages and enables only that group in one transaction. No immediate message is submitted. The worker checks current eligibility at every run. If a review becomes stale, refresh and check it again. Switch the group off to pause it independently of research.
 
