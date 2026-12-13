@@ -159,7 +159,7 @@ function ContactDetail({ contact, close, refresh }) {
         )}
       </Box>
       <Typography variant="subtitle1" component="h4" my={1}>
-        C
+        Consent
       </Typography>
       <Chip label={cStatus(c)} />
       <Hint>Read-only. SOR checks the consent record for this email address and outreach group.</Hint>
@@ -287,7 +287,7 @@ export default function Contacts({ active }) {
                 {c.email || empty} · {c.verification || "Unknown verification"}
               </Hint>
               <Box sx={{ my: 1.25, p: 1, borderRadius: 1, bgcolor: "background.default" }}>
-                <Hint>C: {cStatus(c)}</Hint>
+                <Hint>Consent: {cStatus(c)}</Hint>
                 <Typography variant="subtitle2">Next action · {contactStatus(c)}</Typography>
                 <Hint>
                   {c.nextAt
@@ -310,7 +310,7 @@ export default function Contacts({ active }) {
                     "Contact",
                     "Role and company",
                     "Group",
-                    "C",
+                    "Consent",
                     "SendCount",
                     "Last send",
                     "Next action",
