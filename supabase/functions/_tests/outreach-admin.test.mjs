@@ -1,5 +1,5 @@
 import { test } from "node:test";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import assert from "node:assert/strict";
 import { readAdminConfig, signAdminToken, ADMIN_TOKEN_TTL_MS } from "../_shared/admin-auth.ts";
 import { handler, makeContext } from "../_shared/outreach/handler.ts";
@@ -64,6 +64,8 @@ function setup(overrides = {}) {
         state[collection][key] = structuredClone(data);
       return true;
     }
+    if (name === "verify_pulse")
+      return p.p_family === "delivery" && p.p_stamp === clock / 1000 && p.p_mac === "a".repeat(64);
     if (name === "claim") return "job";
     if (name === "finish") return true;
     throw Error("Unexpected RPC");
@@ -86,6 +88,29 @@ function setup(overrides = {}) {
     run: (body) => adminAction(ctx, body),
   };
 }
+
+test("Vault signatures and runner fingerprints work without raw server credentials", async () => {
+  const { send, calls } = setup({
+    OUTREACH_WORKER_VAULT: "true",
+    OUTREACH_WORKER_TOKEN: "",
+    OUTREACH_RUNNER_TOKEN: "",
+    OUTREACH_RUNNER_TOKEN_SHA256: createHash("sha256")
+      .update(env.OUTREACH_RUNNER_TOKEN)
+      .digest("hex"),
+    OUTREACH_LOCAL_ENABLED: "true",
+    OUTREACH_RESEARCH_ENABLED: "true",
+  });
+  const header = { "x-outreach-worker": "v1." + clock / 1000 + "." + "a".repeat(64) };
+  const tick = { action: "tick", family: "delivery" };
+  assert.equal((await send({ ...tick, family: "research" }, header)).status, 401);
+  assert.deepEqual(calls, ["verify_pulse"]);
+  assert.equal((await send(tick, header)).status, 200);
+  const claim = { action: "claim" };
+  assert.equal((await send(claim, { "x-outreach-runner": "x".repeat(64) })).status, 401);
+  const runner = { "x-outreach-runner": env.OUTREACH_RUNNER_TOKEN };
+  assert.equal((await send(claim, runner)).status, 200);
+  assert.equal((await send(tick, runner)).status, 401);
+});
 
 test("admin, worker and research credentials are isolated, including token expiry", async () => {
   const { send, calls, advance, ctx } = setup();

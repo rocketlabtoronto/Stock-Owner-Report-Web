@@ -50,11 +50,17 @@ export function makeContext(deps: Dependencies, store: Store): Context {
   };
 }
 
-async function matches(value: string | null, expected: string) {
-  if (!value || expected.length < 32 || value.length > 512) return false;
+async function matches(value: string | null, env: Env) {
+  const expected = env("OUTREACH_RUNNER_TOKEN");
+  const hash = env("OUTREACH_RUNNER_TOKEN_SHA256");
+  if (!value || value.length < 32 || value.length > 512) return false;
+  if (hash ? !/^[0-9a-f]{64}$/.test(hash) : expected.length < 32) return false;
   const digest = async (text: string) =>
     new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  const [a, b] = await Promise.all([digest(value), digest(expected)]);
+  const a = await digest(value);
+  const b = hash
+    ? Uint8Array.from(hash.match(/../g)!, (pair) => parseInt(pair, 16))
+    : await digest(expected);
   return a.reduce((n, byte, i) => n | (byte ^ b[i]), 0) === 0;
 }
 
@@ -64,13 +70,23 @@ const families = {
   research: ACTIVE,
 } as const;
 // pg_net stores pending headers. Bind each signature to a single job family and short window.
-async function verifyPulse(header: string, family: unknown, secret: string, now: Date) {
-  if (secret.length < 32 || typeof family !== "string" || !Object.hasOwn(families, family))
-    return false;
+async function verifyPulse(header: string, family: unknown, env: Env, now: Date, rpc: Rpc) {
+  if (typeof family !== "string" || !Object.hasOwn(families, family)) return false;
   const parts = /^v1\.(\d{10})\.([0-9a-f]{64})$/.exec(header);
   if (!parts) return false;
   const age = now.getTime() - Number(parts[1]) * 1000;
   if (age < -5000 || age > 55000) return false;
+  if (env("OUTREACH_WORKER_VAULT") === "true") {
+    return (
+      (await rpc("verify_pulse", {
+        p_family: family,
+        p_stamp: Number(parts[1]),
+        p_mac: parts[2],
+      })) === true
+    );
+  }
+  const secret = env("OUTREACH_WORKER_TOKEN");
+  if (secret.length < 32) return false;
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw",
@@ -170,20 +186,21 @@ export function handler(deps: Dependencies) {
       const body = await bodyOf(req);
       const ctx = makeContext(deps, postgresStore(rpc, initialState));
       if (worker !== null || runner !== null) {
-        if (origin || env("OUTREACH_RUNNER_TOKEN") === env("OUTREACH_WORKER_TOKEN"))
+        if (
+          origin ||
+          (env("OUTREACH_RUNNER_TOKEN") &&
+            env("OUTREACH_RUNNER_TOKEN") === env("OUTREACH_WORKER_TOKEN"))
+        )
           return denied();
         if (worker !== null) {
           if (
             body.action !== "tick" ||
-            !(await verifyPulse(worker, body.family, env("OUTREACH_WORKER_TOKEN"), deps.now()))
+            !(await verifyPulse(worker, body.family, env, deps.now(), rpc))
           )
             return denied();
           return reply(200, await tick(deps, rpc, body.family));
         }
-        if (
-          !["claim", "complete", "report"].includes(body.action) ||
-          !(await matches(runner, env("OUTREACH_RUNNER_TOKEN")))
-        )
+        if (!["claim", "complete", "report"].includes(body.action) || !(await matches(runner, env)))
           return denied();
         return reply(200, await localAction(ctx, body));
       }

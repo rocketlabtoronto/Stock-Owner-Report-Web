@@ -157,6 +157,22 @@ try {
       $$ insert into cron.jobs values($1,$2,$3); $$;
     create function net.http_post(url text,headers jsonb,body jsonb,timeout_milliseconds int)
       returns jsonb language sql as $$ select body || jsonb_build_object('auth',headers->>'x-outreach-worker'); $$;`);
+  await db.exec(
+    readFileSync(
+      new URL("../supabase/migrations/20261213101017_outreach_vault_pulse.sql", import.meta.url),
+      "utf8"
+    )
+  );
+  for (const role of ["anon", "authenticated"]) {
+    await db.exec("set role " + role);
+    await assert.rejects(
+      rpc("verify_pulse", { p_family: "crm", p_stamp: 0, p_mac: "" }),
+      /permission denied/
+    );
+    await db.exec("reset role");
+  }
+  await db.exec("grant usage on schema extensions,vault to service_role");
+  await db.exec("grant select on vault.decrypted_secrets to service_role");
   await db.exec(readFileSync(new URL("outreach-cron.sql", import.meta.url), "utf8"));
   const jobs = await db.query("select * from cron.jobs order by name");
   assert.equal(jobs.rows.length, 3);
@@ -172,6 +188,12 @@ try {
       .update("outreach:v1:tick:" + data.family + ":" + stamp)
       .digest("hex");
     assert.equal(signature, mac);
+    const input = { p_family: data.family, p_stamp: Number(stamp), p_mac: signature };
+    await db.exec("set role service_role");
+    assert.equal(await rpc("verify_pulse", input), true);
+    assert.equal(await rpc("verify_pulse", { ...input, p_mac: "0".repeat(64) }), false);
+    assert.equal(await rpc("verify_pulse", { ...input, p_stamp: 0 }), false);
+    await db.exec("reset role");
   }
   console.log(
     "Outreach database checks passed: grants, RLS, inventory, ledger, conflicts, leases, retries, deduplication and simulated cron."
