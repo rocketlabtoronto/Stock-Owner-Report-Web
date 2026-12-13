@@ -2,14 +2,8 @@ import { readAdminConfig, verifyAdminToken } from "../admin-auth.ts";
 import { createCorsHeaders, parseAllowedOrigins } from "../http.ts";
 import { ACTIVE, InputError, type Context, type Store } from "./types.ts";
 import { adminAction, initialState } from "./admin.ts";
-import {
-  identity,
-  optOutEmail,
-  optOutLink,
-  renderMessage,
-  suppress,
-  unsubscribeBase,
-} from "./message.ts";
+import { deliveryBlockers } from "./launch.ts";
+import { optOutEmail, optOutLink, renderMessage, suppress } from "./message.ts";
 import { localAction, researchTick } from "./research.ts";
 import { mailTick } from "./mail.ts";
 import { postgresStore, postgrest, type Rpc } from "./store.ts";
@@ -23,20 +17,7 @@ const maxBytes = 256 * 1024;
 export function makeContext(deps: Dependencies, store: Store): Context {
   const { env, fetch, now } = deps;
   const writes = env("OUTREACH_CRM_WRITES") === "true";
-  const origin = env("APP_BASE_URL").replace(/\/$/, "");
-  const live =
-    env("OUTREACH_LIVE") === "true" &&
-    writes &&
-    identity(env).ready &&
-    !!unsubscribeBase(env) &&
-    parseAllowedOrigins(env("ALLOWED_ORIGINS")).has(origin) &&
-    [
-      "HUBSPOT_TOKEN",
-      "HUBSPOT_PORTAL_ID",
-      "GRAPH_TENANT_ID",
-      "GRAPH_CLIENT_ID",
-      "GRAPH_CLIENT_SECRET",
-    ].every((k) => !!env("OUTREACH_" + k));
+  const live = deliveryBlockers(env).length === 0;
   return {
     now,
     env,

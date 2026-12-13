@@ -65,6 +65,8 @@ npx vercel deploy --prod
 
 The Dev project's Production and Preview variables hold the Dev `REACT_APP_*` values. [middleware.js](middleware.js) protects both with HTTP Basic auth when `BASIC_AUTH_ENABLED=true`, using the `BASIC_AUTH_USER` and `BASIC_AUTH_PASSWORD` project variables (the password is a Sensitive variable). Change them under the project's Settings → Environment Variables, then redeploy. Without `BASIC_AUTH_ENABLED` (the Prod project) the middleware only passes requests through.
 
+The static `/outreach-unsubscribe.html` page allows public GET and HEAD requests so recipients can opt out. Confirming an opt-out requires a valid recipient token at the outreach function.
+
 The stable Dev origin is in the Dev Supabase project's `ALLOWED_ORIGINS` function secret, and `https://stock-owner-report-dev.vercel.app/auth/callback` is in its Auth redirect allowlist alongside the localhost callback. Use the stable Dev URL for end-to-end sign-in testing; branch preview origins are not automatically added to Supabase CORS or Auth redirect allowlists.
 
 ### Production site (manual only)

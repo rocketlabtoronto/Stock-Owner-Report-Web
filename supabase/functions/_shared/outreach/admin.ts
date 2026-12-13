@@ -11,6 +11,8 @@ import {
 } from "./types.ts";
 import { identity, renderMessage, suppress, validateCopy, validateName } from "./message.ts";
 import { checkHubSpot, contactView, contactViews, previewRun } from "./mail.ts";
+import { launchPlan } from "./launch.ts";
+import { starterTemplates } from "./starters.ts";
 import { localDay } from "./mail-time.ts";
 import { researchAction, researchDefaults, researchView } from "./research.ts";
 
@@ -36,7 +38,7 @@ export function initialState(): State {
       wait2: 7,
       stages: 3,
     };
-    templates[group] = Array.from({ length: 3 }, () => ({ version: 0 }));
+    templates[group] = starterTemplates(group);
   }
   return {
     paused: true,
@@ -229,9 +231,39 @@ export async function adminAction(ctx: Context, b: Body) {
     await checkHubSpot(ctx);
     return { ok: true };
   }
-  if (["pause", "settings", "template", "schedule", "updateContact"].includes(b.action)) {
+  if (
+    ["stopGroup", "launch", "pause", "settings", "template", "schedule", "updateContact"].includes(
+      b.action
+    )
+  ) {
     await ctx.store.tx((s) => {
       switch (b.action) {
+        case "stopGroup":
+          s.schedules[groupOf(b.group)].enabled = false;
+          break;
+        case "launch": {
+          const group = groupOf(b.group);
+          const schedule = s.schedules[group];
+          if (group === "out_of_scope" || schedule.enabled || b.approve !== true)
+            throw new InputError("Select a paused sending group and confirm approval.");
+          s.mail.allowOtherBasis = ctx.env("OUTREACH_ALLOW_OTHER_BASIS") === "true";
+          const plan = launchPlan(ctx, s, group, now);
+          if (plan.blockers.length) throw new InputError(plan.blockers.join(" "));
+          if (b.review !== plan.review)
+            throw new InputError("The sequence or forecast changed. Refresh and review it again.");
+          for (const [i, slot] of s.templates[group].slice(0, schedule.stages).entries()) {
+            if (!slot.published)
+              updateTemplate(s, {
+                ...slot.draft,
+                group,
+                stage: i + 1,
+                version: slot.version,
+                operation: "publish",
+              });
+          }
+          scheduleUpdate(s, { group, schedule: { ...schedule, enabled: true } }, now);
+          break;
+        }
         case "pause":
           s.paused = flag(b.paused);
           break;
@@ -287,6 +319,7 @@ export async function adminAction(ctx: Context, b: Body) {
         footer,
         health,
         forecasts,
+        launch: Object.fromEntries(ACTIVE.map((g) => [g, launchPlan(ctx, s, g, now)])),
         lastRuns: s.mail.lastRuns ?? {},
         live: ctx.live,
         writes: ctx.writes,

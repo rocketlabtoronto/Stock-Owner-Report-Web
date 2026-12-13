@@ -68,6 +68,21 @@ test("settings do not bypass Dev basic authentication", () => {
   expect(global.fetch).not.toHaveBeenCalled();
 });
 
+test("only the static opt-out page is public on protected DEV", () => {
+  process.env.BASIC_AUTH_ENABLED = "true";
+  process.env.BASIC_AUTH_USER = "user";
+  process.env.BASIC_AUTH_PASSWORD = "password";
+  for (const method of ["GET", "HEAD"]) {
+    middleware({ ...request("/outreach-unsubscribe.html"), method });
+  }
+  for (const path of ["/admin", "/", "/outreach-unsubscribe.html/extra", "/outreach-unsubscribe.html.bak"]) {
+    expect(middleware({ ...request(path), method: "GET" }).status).toBe(401);
+  }
+  expect(middleware({ ...request("/outreach-unsubscribe.html"), method: "POST" }).status).toBe(401);
+  expect(next).toHaveBeenCalledTimes(2);
+  expect(global.fetch).not.toHaveBeenCalled();
+});
+
 test("other routes continue through middleware", () => {
   middleware(request("/brokeragesAndAccounts"));
   expect(next).toHaveBeenCalledTimes(1);

@@ -286,3 +286,60 @@ test("expired outreach authorization returns control to the administrator login"
   fireEvent.click(byButton("Open outreach"));
   await waitFor(() => expect(expired).toHaveBeenCalledWith("Expired session"));
 });
+
+test("the launch checklist explains why the schedule is off", async () => {
+  await open({
+    ...mockDashboard(),
+    launch: {
+      talks: {
+        expected: 0,
+        total: 29,
+        verified: 2,
+        first: 0,
+        documented: 0,
+        blockers: ["Connect Outlook first."],
+      },
+    },
+  });
+  expect(screen.getByLabelText("Talks sending schedule").disabled).toBe(true);
+  fireEvent.click(screen.getByText(/Before sending/));
+  expect(screen.getByText("Connect Outlook first.")).toBeTruthy();
+  expect(screen.getByText(/0 with a recorded send count/)).toBeTruthy();
+});
+
+test("the group switch requires saved edits and explicit approval of a recurring schedule", async () => {
+  const d = mockDashboard();
+  d.live = true;
+  d.schedules.talks.stages = 1;
+  d.launch = {
+    talks: {
+      expected: 1,
+      total: 1,
+      verified: 1,
+      first: 1,
+      documented: 1,
+      blockers: [],
+      review: "saved",
+      next: d.forecasts.talks.runs[0],
+    },
+  };
+  await open(d);
+  const toggle = screen.getByLabelText("Talks sending schedule");
+  fireEvent.change(screen.getByLabelText("Subject"), { target: { value: "unsaved" } });
+  expect(toggle.disabled).toBe(true);
+  fireEvent.click(byButton("Discard edits"));
+  fireEvent.click(toggle);
+  expect(screen.getByRole("dialog").textContent).toContain("Hello {name}");
+  fireEvent.click(byButton("Cancel"));
+  expect(adminService.outreach).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(toggle);
+  fireEvent.click(byButton("Approve and schedule"));
+  await waitFor(() =>
+    expect(adminService.outreach).toHaveBeenCalledWith("session", "launch", {
+      group: "talks",
+      approve: true,
+      review: "saved",
+    })
+  );
+});

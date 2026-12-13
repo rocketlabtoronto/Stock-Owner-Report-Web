@@ -77,8 +77,12 @@ async function tokenKey(env: Env) {
   const raw = await crypto.subtle.digest("SHA-256", encoder.encode("outreach-optout-v1:" + secret));
   return crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 }
+export function unsubscribeOrigin(env: Env) {
+  return (env("OUTREACH_PUBLIC_ORIGIN") || env("APP_BASE_URL")).replace(/\/$/, "");
+}
+
 export function unsubscribeBase(env: Env) {
-  const site = env("APP_BASE_URL").replace(/\/$/, "");
+  const site = unsubscribeOrigin(env);
   const project = /^https:\/\/([a-z0-9]{20})\.supabase\.co\/?$/.exec(env("SUPABASE_URL"));
   if (
     !project ||

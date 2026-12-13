@@ -346,3 +346,149 @@ test("evidence and expiry required, pagination and previews consume no quota", a
   );
   assert.equal(state.contacts[1].sendcount, 0);
 });
+
+test("nine distinct starter drafts render safely and never repopulate a deleted stage", async () => {
+  const { state, run } = setup();
+  const subjects = new Set();
+  for (const group of ["talks", "ria", "investors"]) {
+    assert.equal(state.schedules[group].enabled, false);
+    for (const { draft, published } of state.templates[group]) {
+      assert.equal(published, undefined);
+      subjects.add(draft.subject);
+      const preview = await run({ action: "preview", ...draft, name: "" });
+      assert.match(preview.body, /^Hi there,/);
+      assert.match(preview.body, /Unsubscribe from all SOR outreach/);
+      assert.doesNotMatch(preview.body, /[{}]/);
+    }
+  }
+  assert.equal(subjects.size, 9);
+  assert.ok(state.templates.out_of_scope.every((t) => !t.draft && !t.published));
+  await run({ action: "template", group: "ria", stage: 2, operation: "delete", version: 0 });
+  const dashboard = await run({ action: "dashboard" });
+  assert.deepEqual(dashboard.templates.ria[1], { version: 1 });
+  assert.ok(initialState().templates.ria[1].draft);
+  assert.equal(dashboard.launch.out_of_scope, undefined);
+});
+
+function readyGroup(overrides = {}) {
+  const f = setup({
+    OUTREACH_LIVE: "true",
+    OUTREACH_CRM_WRITES: "true",
+    OUTREACH_HUBSPOT_TOKEN: "mock",
+    OUTREACH_HUBSPOT_PORTAL_ID: "123",
+    OUTREACH_GRAPH_CLIENT_SECRET: "mock",
+    OUTREACH_GRAPH_TENANT_ID: "mock",
+    OUTREACH_GRAPH_CLIENT_ID: "mock",
+    ...overrides,
+  });
+  f.state.paused = false;
+  Object.assign(f.state.mail, {
+    propertiesCheckedAt: clock,
+    health: { syncedAt: clock },
+    inboxSynced: clock,
+    sentitemsSynced: clock,
+  });
+  f.state.contacts["5"] = {
+    id: "5",
+    group: "talks",
+    email: "person@example.org",
+    firstName: "Morgan",
+    lastName: "Example",
+    verification: "verified",
+    sendcount: 0,
+    basis: "express",
+    evidence: "Test fixture",
+    status: "",
+  };
+  return f;
+}
+const approval = { action: "launch", group: "talks", approve: true };
+
+test("approval atomically publishes the saved stages for one group without dispatch", async () => {
+  const { run, state } = readyGroup();
+  state.schedules.talks.stages = 2;
+  await run({
+    action: "template",
+    group: "talks",
+    stage: 1,
+    version: 0,
+    operation: "publish",
+    subject: "Keep",
+    body: "Hello",
+  });
+  const before = structuredClone(state);
+  const { launch, forecasts } = await run({ action: "dashboard" });
+  assert.deepEqual(launch.talks.blockers, []);
+  assert.equal(launch.talks.expected, 1);
+  assert.equal(forecasts.talks.introductions, 1); // Already published introduction.
+  assert.deepEqual(before, state);
+  const action = { ...approval, review: launch.talks.review };
+  await assert.rejects(run({ ...action, approve: false }));
+  await assert.rejects(run({ ...action, group: "out_of_scope" }));
+  await run(action);
+  assert.equal(state.schedules.talks.enabled, true);
+  assert.equal(state.schedules.talks.anchor, new Date(clock).toISOString());
+  assert.equal(state.schedules.ria.enabled, false);
+  assert.equal(state.templates.talks[0].published.subject, "Keep");
+  assert.equal(state.templates.talks[1].published.body, before.templates.talks[1].draft.body);
+  assert.equal(state.templates.talks[2].published, undefined);
+  assert.deepEqual(state.contacts, before.contacts);
+  assert.deepEqual(state.mail.ledger, {});
+  await assert.rejects(run(action));
+  await run({ action: "stopGroup", group: "talks" });
+  assert.equal(state.schedules.talks.enabled, false);
+  assert.equal(state.paused, false);
+});
+
+test("a stale review or failed preflight leaves templates and schedules untouched", async () => {
+  for (const change of [
+    (s) => (s.paused = true),
+    (s) => (s.dailyCap = 0),
+    (s) => (s.schedules.talks.limit = 0),
+    (s) => (s.contacts[5].sendcount = null),
+    (s) => delete s.contacts[5].evidence,
+    (s) => (s.contacts[5].suppressed = true),
+    (s) => (s.mail.inboxSynced = 0),
+    (s) => (s.mail.schemaErrors = ["bad property"]),
+    (s) => (s.schedules.talks.time = "12:00"),
+    (s) => s.templates.talks[1].version++,
+    (s) => (s.templates.talks[2].draft.subject = ""),
+    (s) => (s.templates.talks[0].published = { subject: "Older", body: "Older" }),
+  ]) {
+    const { state, run } = readyGroup();
+    const { review } = (await run({ action: "dashboard" })).launch.talks;
+    change(state);
+    const before = structuredClone(state);
+    await assert.rejects(run({ ...approval, review }));
+    assert.deepEqual(state, before);
+  }
+  const f = readyGroup({
+    OUTREACH_LIVE: "false",
+    OUTREACH_GRAPH_CLIENT_ID: "",
+    OUTREACH_POSTAL_ADDRESS: "",
+  });
+  const plan = (await f.run({ action: "dashboard" })).launch.talks;
+  assert.match(plan.blockers.join(" "), /Graph.*POSTAL_ADDRESS.*OUTREACH_LIVE/);
+  await assert.rejects(f.run({ ...approval, review: plan.review }));
+  assert.equal(f.state.schedules.talks.enabled, false);
+});
+
+test("outreach can use an isolated public unsubscribe page only on an allowed origin", async () => {
+  const config = {
+    APP_BASE_URL: "http://localhost:3000",
+    OUTREACH_PUBLIC_ORIGIN: "https://app.example.org/",
+  };
+  const { ctx } = readyGroup(config);
+  assert.equal(ctx.live, true);
+  const url = new URL(await optOutLink(ctx.env, "mock@example.org"));
+  assert.equal(url.origin, "https://app.example.org");
+  assert.equal(url.pathname, "/outreach-unsubscribe.html");
+  assert.equal(
+    readyGroup({ ...config, ALLOWED_ORIGINS: "https://other.example.org" }).ctx.live,
+    false
+  );
+  assert.equal(
+    readyGroup({ ...config, OUTREACH_PUBLIC_ORIGIN: "http://app.example.org" }).ctx.live,
+    false
+  );
+});

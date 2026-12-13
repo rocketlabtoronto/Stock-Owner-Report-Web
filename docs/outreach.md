@@ -2,6 +2,22 @@
 
 Open **/admin → Open outreach**. The operator signs in with the existing administrator credentials. Start with **Talks**, then **RIA**, then **Investors**. Out of Scope is for filtering and template management only. No new contact becomes eligible from research or HubSpot import alone.
 
+## Review the starter sequences
+
+**Email Templates** opens with Talks. Each active group starts with an introduction and two follow-ups signed Howard. Talks offers a short exercise about a shareholder’s portion of company earnings. RIA proposes a sample client review. Investors introduces SOR as a fintech company. Check the name, offers and commitments before publishing. The drafts use ordinary template controls and require no model or paid API. Existing saved, published or deliberately deleted stages remain unchanged on refresh.
+
+| Group | Toronto start | Max new introductions per run |
+| --- | --- | --- |
+| Talks | 10:00 a.m. | 12 |
+| RIA | 10:30 a.m. | 2 |
+| Investors | 11:00 a.m. | 3 |
+
+Runs repeat every 24 hours. The first follow-up waits five local calendar days and the second waits seven more. Missing first names use “there”. These presets are editable in **Scheduling**. The shared daily cap of 17 includes follow-ups. Out of Scope stays empty and cannot send.
+
+1. Open **Before sending** under the group selector. The projection assumes approval of the saved sequence. Verified email, zero prior sends and documented basis counts are separate checks. Open **Contacts** to review holds. Record evidence only where applicable and confirm history in HubSpot. A blank count is unknown.
+2. Edit any stage, **Save draft** and **Preview email**. If an already published stage has pending edits, publish that revision separately before restarting. The usual manual publication and scheduling controls are still available.
+3. After the server and contact checks pass, **Start Talks** opens a review of all active stages. **Approve and schedule** publishes missing stages and enables only that group in one transaction. No immediate message is submitted. The worker checks current eligibility at every run. If a review becomes stale, refresh and check it again. Switch the group off to pause it independently of research.
+
 ## Review offline
 
 Use Node 22.18 or later with the repository dependencies installed. These checks use synthetic recipients and fake providers. The database check uses a temporary in-memory PostgreSQL engine. It creates simulated cron, Vault and HTTP functions inside that engine only.
@@ -23,7 +39,7 @@ The [mail demonstrations](../supabase/functions/_tests/outreach-mail.test.mjs) c
 2. Use the [names in the example environment file](../supabase/functions/.env.example). Set secrets only in the chosen Supabase project. Never use browser-prefixed settings for these keys. Keep the [admin credentials](admin-panel.md) and configure `ALLOWED_ORIGINS` with the exact HTTPS site origins, including the public opt-out origin. Set `OUTREACH_ENVIRONMENT` to a recognizable label. Supabase provides `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`.
 3. Generate separate high-entropy values of at least 32 characters for the worker signing key in Vault, `OUTREACH_UNSUBSCRIBE_SECRET` and the optional local runner. Set `OUTREACH_WORKER_VAULT=true` for in-database verification. For a local runner set `OUTREACH_RUNNER_TOKEN_SHA256` to the lowercase hex SHA-256 digest of the runner token and keep the raw token on the owner computer. Never reuse these across roles or environments. Preserve the unsubscribe key for previously sent links.
 4. Deploy only the new `outreach` Edge Function to the selected project and release the corresponding web build using the usual review process. The [function configuration](../supabase/config.toml) disables gateway JWT checks for this endpoint. Its handler validates the short-lived admin HMAC, a worker credential, a restricted local-runner credential, or an encrypted address-specific unsubscribe token. Do not expose any other endpoint with this change.
-5. Set `APP_BASE_URL` to the public HTTPS origin hosting [outreach-unsubscribe.html](../public/outreach-unsubscribe.html). Use the standard Supabase project URL. Verify the page works without Basic auth, the link opens without disclosing the address, and confirmation suppresses every matching record. Loading the page alone cannot suppress someone. Do not activate sending if this check fails.
+5. Set `OUTREACH_PUBLIC_ORIGIN` (defaults to `APP_BASE_URL`) to the public HTTPS origin hosting [outreach-unsubscribe.html](../public/outreach-unsubscribe.html). Use the standard Supabase project URL. Verify the page works without Basic auth, the link opens without disclosing the address, and confirmation suppresses every matching record. Loading the page alone cannot suppress someone. Do not activate sending if this check fails.
 6. Follow [mail setup and permissions](outreach-mail.md) for the existing HubSpot properties and the single Outlook mailbox. Configure the actual mailbox identity, sender name and physical postal address. **Sync HubSpot** reads one page and checks property definitions. Confirm a complete sync with no schema errors. Follow [research, pricing and runner setup](outreach-research.md) if desired. No Apollo enrollment or login is required.
 
 ## Switches and safeguards
@@ -52,9 +68,8 @@ After authorization, enable pg_cron, pg_net, Vault and pgcrypto in the `extensio
 ## Pilot and cutover
 
 1. Disable overlapping senders, Apollo and HubSpot sequences. Compare past sends, outstanding replies, bounce lists and opt-outs against the portal. Stop on unexplained differences. Prior counts without matching SOR history stay held. Never reset a count or clear evidence to bypass eligibility.
-2. With delivery disabled, verify settings, enter sample drafts, preview names and footer, and inspect schedules. Test review, write access, reply tracking and opt-out with a controlled test portal and mailbox only after authorization. For the live list, confirm the specific sending basis, evidence and expiry when applicable. Review [Canadian consent guidance](https://crtc.gc.ca/eng/com500/guide.htm) and [US commercial email guidance](https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business) with the responsible operator.
-3. Publish contiguous stages. Start with Talks only, a controlled recipient, one introduction and a daily cap of one. Preview exclusions before saving. The initial cap is 17 across the mailbox. At 12 Talks, two RIA and three Investors introductions per day, three overlapping stages could require 51 messages per day before the cap. Follow-ups consume capacity first. Adjust the cap only after reviewing replies, reputation and deferred work. Explicitly enable the intended switches and schedules, then release **Pause all**. Confirm an accepted message, CRM count, reply cancellation, and opt-out before expanding.
-4. A useful first Talks draft is **A portfolio workshop for your members**. Example body — “Hi {name}, I’d like to offer your members a short educational session on spotting concentration in a portfolio. I’d demonstrate with a sample portfolio in Stock Owner Report. Would you like me to send a one-page session outline?” Review each group's actual audience and claims before publishing.
+2. With delivery disabled, verify settings, review the starter drafts, preview names and footer, and inspect schedules. Test review, write access, reply tracking and opt-out with a controlled test portal and mailbox only after authorization. For the live list, confirm the specific sending basis, evidence and expiry when applicable. Review [Canadian consent guidance](https://crtc.gc.ca/eng/com500/guide.htm) and [US commercial email guidance](https://www.ftc.gov/business-guidance/resources/can-spam-act-compliance-guide-business) with the responsible operator.
+3. Start with Talks only, a controlled recipient, one introduction and a daily cap of one. Preview exclusions before saving. The initial cap is 17 across the mailbox. At 12 Talks, two RIA and three Investors introductions per day, three overlapping stages could require 51 messages per day before the cap. Follow-ups consume capacity first. Adjust the cap only after reviewing replies, reputation and deferred work. With all group schedules off, enable the server mail switch and release **Pause all**. Wait for Outlook to sync, refresh and use the group approval switch. Confirm an accepted message, CRM count, reply cancellation, and opt-out before expanding.
 
 ## Pause or roll back
 

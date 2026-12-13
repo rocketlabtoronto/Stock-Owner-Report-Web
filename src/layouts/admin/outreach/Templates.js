@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import PropTypes from "prop-types";
 import { Alert, Button, Box, Chip, Divider, Typography } from "@mui/material";
 import AutoAwesomeOutlined from "@mui/icons-material/AutoAwesomeOutlined";
+import SequenceLaunch from "./SequenceLaunch";
 import { card, Field, grid, groups, Hint, row, stages, useOutreach } from "./common";
 
 function Preview({ text, group }) {
@@ -267,6 +268,11 @@ export default function Templates() {
           onChange={endAt}
         />
       </Box>
+      <SequenceLaunch
+        key={group}
+        group={group}
+        editing={drafting || stages.some((_, i) => i < settings.stages && !!edits[group + (i + 1)])}
+      />
       {group === "out_of_scope" && (
         <Alert severity="info" sx={{ mt: 2 }}>
           Template library only. This group is excluded from research and delivery.

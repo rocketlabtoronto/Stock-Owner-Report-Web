@@ -60,6 +60,10 @@ async function serveLandingSettings() {
 }
 
 export default function middleware(request) {
+  // Recipients must be able to open this static page without a DEV login.
+  // Only a separate, token-validated POST to the Edge Function can opt someone out.
+  const path = new URL(request.url).pathname;
+  if (path === "/outreach-unsubscribe.html" && ["GET", "HEAD"].includes(request.method)) return next();
   if (process.env.BASIC_AUTH_ENABLED === "true") {
     const expectedUser = process.env.BASIC_AUTH_USER;
     const expectedPassword = process.env.BASIC_AUTH_PASSWORD;
@@ -81,7 +85,7 @@ export default function middleware(request) {
     }
   }
 
-  if (new URL(request.url).pathname === "/landing-settings.js") return serveLandingSettings();
+  if (path === "/landing-settings.js") return serveLandingSettings();
 
   return next();
 }
