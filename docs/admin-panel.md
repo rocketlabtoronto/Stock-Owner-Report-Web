@@ -71,6 +71,10 @@ Not removed, and stated in the dialog:
 
 A later Stripe webhook for a still-active subscription can recreate a profile row.
 
+## Outreach
+
+Open **Outreach** between the availability controls and registered users. It shares the admin session and uses its own server-side endpoint. See the [Outreach operator guide](outreach.md) before configuring providers or scheduling any work.
+
 ## Prod notes
 
 Prod's Vercel Git link is disconnected, so the panel reaches Prod only through a manual deploy (see the README). Dev's schema is the reference. The user management actions tolerate Prod lacking `users.stripe_customer_id` (then inferring payment from `subscription_interval`) and a missing `password_reset_tokens` table.

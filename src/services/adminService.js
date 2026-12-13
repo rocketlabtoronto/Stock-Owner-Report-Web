@@ -4,10 +4,10 @@
 const SUPABASE_URL = process.env.REACT_APP_SUPABASE_URL;
 const SUPABASE_ANON_KEY = process.env.REACT_APP_SUPABASE_ANON_KEY;
 
-async function callAdmin(body, token) {
+async function callAdmin(body, token, endpoint = "admin-users") {
   let res;
   try {
-    res = await fetch(`${SUPABASE_URL}/functions/v1/admin-users`, {
+    res = await fetch(`${SUPABASE_URL}/functions/v1/${endpoint}`, {
       method: "POST",
       headers: {
         apikey: SUPABASE_ANON_KEY,
@@ -39,6 +39,7 @@ async function callAdmin(body, token) {
 }
 
 const adminService = {
+  outreach: (token, action, input = {}) => callAdmin({ ...input, action }, token, "outreach"),
   login: (username, password) => callAdmin({ action: "login", username, password }),
   listUsers: (token, { q = "", limit } = {}) => callAdmin({ action: "list", q, ...(limit ? { limit } : {}) }, token),
   deleteUser: (token, { userId, confirmEmail }) => callAdmin({ action: "delete", userId, confirmEmail }, token),

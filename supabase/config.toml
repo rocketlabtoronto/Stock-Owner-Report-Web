@@ -352,3 +352,7 @@ verify_jwt = false
 
 [functions.stripe-webhook]
 verify_jwt = false
+
+# Custom, mutually exclusive admin / worker / runner credentials and signed opt-outs.
+[functions.outreach]
+verify_jwt = false

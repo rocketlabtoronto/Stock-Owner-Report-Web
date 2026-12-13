@@ -16,6 +16,7 @@ import TextField from "@mui/material/TextField";
 import Typography from "@mui/material/Typography";
 import adminService from "services/adminService";
 import AvailabilitySettings from "./AvailabilitySettings";
+import OutreachPanel from "./outreach";
 import DeleteUserDialog from "./DeleteUserDialog";
 import { inputSx } from "./Field";
 import { EMPTY, describeSubscription, describeWorkspace, formatDate, pluralize } from "./format";
@@ -147,7 +148,7 @@ export default function UsersPanel({ token, onExpired, onSignOut }) {
             Administration
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            Registered users of Stock Owner Report
+            Stock Owner Report
           </Typography>
         </Box>
         <Button variant="outlined" onClick={onSignOut}>
@@ -156,6 +157,9 @@ export default function UsersPanel({ token, onExpired, onSignOut }) {
       </Box>
 
       <AvailabilitySettings token={token} onExpired={onExpired} />
+      <OutreachPanel token={token} onExpired={onExpired} />
+
+      <Typography component="h2" variant="h6" sx={{ mb: 1 }}>Registered users</Typography>
 
       {notice && (
         <Alert severity={notice.severity} onClose={() => setNotice(null)} sx={{ mb: 2 }}>
