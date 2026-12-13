@@ -171,68 +171,25 @@ function plans(s: State, group: Group, time: number, idx = index(s)) {
     .sort(order);
 }
 
-function room(s: State, time: number) {
-  const day = localDay(time);
-  const used = ledger(s).filter(
-    (r) => r.state !== "retry" && r.state !== "failed" && localDay(Date.parse(r.at)) === day
-  );
-  return Math.max(0, s.dailyCap - used.length);
-}
-
-// Leave room for later groups' follow-ups today, even when the Talks run
-// starts first. The final claim rechecks both limits in the serialized store.
-function reservedForLater(s: State, group: Group, time: number) {
-  let n = 0;
-  const idx = index(s);
-  for (const g of ACTIVE) {
-    if (g === group || !s.schedules[g].enabled) continue;
-    const next = nextTime(s.schedules[g], new Date(time));
-    if (localDay(next) !== localDay(time)) continue;
-    n += plans(s, g, next, idx).filter((p) => p.stage > 1 && !p.reason).length;
-  }
-  return n;
-}
-
-// Project a single shared mailbox day. Count other groups' earlier slots too:
-// otherwise all three previews could promise the same remaining daily capacity.
-function projectedRoom(s: State, group: Group, now: Date, at: number) {
-  const start = Math.max(
-    now.getTime(),
-    eligibleDay(new Date(at).toISOString(), 0, "America/Toronto")
-  );
-  let followupsBefore = 0,
-    otherFollowups = 0,
-    introsBefore = 0;
-  const idx = index(s);
-  for (const other of ACTIVE) {
-    const schedule = s.schedules[other];
-    if (other === group || !schedule.enabled) continue;
-    const first = nextTime(schedule, new Date(start));
-    if (localDay(first) !== localDay(at)) continue;
-    const before = first < at || (first === at && names.indexOf(other) < names.indexOf(group));
-    const rows = plans(s, other, first, idx).filter((p) => !p.reason);
-    const due = rows.filter((p) => p.stage > 1).length;
-    otherFollowups += due;
-    if (!before) continue;
-    followupsBefore += due;
-    const until = names.indexOf(other) < names.indexOf(group) ? at : at - 1;
-    const last = mostRecent(schedule, new Date(until));
-    const slots = Math.max(1, Math.round((last - first) / (schedule.hours * 3600000)) + 1);
-    introsBefore += Math.min(slots * schedule.limit, rows.length - due);
-  }
-  const available = room(s, at);
-  return {
-    followups: Math.max(0, available - followupsBefore),
-    introductions: Math.max(0, available - otherFollowups - introsBefore),
-  };
+function introductionsRemaining(s: State, group: Group, time: number, entries = ledger(s)) {
+  const schedule = s.schedules[group];
+  const day = localDay(time, schedule.timezone);
+  const used = entries.filter(
+    (r) =>
+      r.group === group &&
+      r.stage === 1 &&
+      r.state !== "retry" &&
+      r.state !== "failed" &&
+      localDay(Date.parse(r.at), schedule.timezone) === day
+  ).length;
+  return Math.max(0, schedule.limit - used);
 }
 
 export function previewRun(s: State, group: Group, now: Date) {
   const sch = s.schedules[group];
   const runs = nextRuns(sch, now);
   const at = Date.parse(runs[0]);
-  const capacity = projectedRoom(s, group, now, at);
-  let limit = sch.limit;
+  let limit = introductionsRemaining(s, group, at);
   const rows = plans(s, group, at);
   const introductions = rows.filter((p) => !p.reason && p.stage === 1).length;
   const followups = rows.filter((p) => !p.reason && p.stage > 1).length;
@@ -240,13 +197,7 @@ export function previewRun(s: State, group: Group, now: Date) {
     if (!reason) {
       if (s.paused || !sch.enabled) reason = "Schedule paused";
       else if (stage === 1 && !limit) reason = "Introduction limit";
-      else if ((stage === 1 ? capacity.introductions : capacity.followups) <= 0)
-        reason = "Daily cap or follow-up priority";
-      else {
-        capacity.introductions--;
-        capacity.followups--;
-        if (stage === 1) limit--;
-      }
+      else if (stage === 1) limit--;
     }
     return {
       id: c.id,
@@ -290,8 +241,7 @@ function choose(s: State, now: Date) {
     s.mail.crmBackoff > t ||
     s.mail.schemaErrors?.length ||
     !(s.mail.propertiesCheckedAt > t - 25 * 3600000) ||
-    !s.mail.health?.syncedAt ||
-    room(s, t) <= 0
+    !s.mail.health?.syncedAt
   )
     return;
   const idx = index(s);
@@ -307,26 +257,14 @@ function choose(s: State, now: Date) {
       localDay(Date.parse(run.key), sch.timezone) !== localDay(t, sch.timezone)
     )
       continue;
-    const allowed =
-      sch.limit -
-      used.filter(
-        (r) =>
-          r.group === g &&
-          r.run === run.key &&
-          r.stage === 1 &&
-          r.state !== "retry" &&
-          r.state !== "failed"
-      ).length;
+    const allowed = introductionsRemaining(s, g, t, used);
     const ids = new Set(run.ids);
     const first = plans(s, g, t, idx).find(
       (p) => !p.reason && ids.has(p.contact.id) && (p.stage > 1 || allowed > 0)
     );
     if (first) candidates.push(first);
   }
-  const next = candidates.sort(order)[0];
-  if (next && next.stage === 1 && room(s, t) <= reservedForLater(s, next.contact.group as Group, t))
-    return;
-  return next;
+  return candidates.sort(order)[0];
 }
 
 async function dispatch(ctx: Context) {

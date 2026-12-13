@@ -33,7 +33,7 @@ const presets = { talks: ["10:00", 12], ria: ["10:30", 2], investors: ["11:00", 
 const fields = {
   time: ["Start", "time"],
   hours: ["Every (h)", "number", 1],
-  limit: ["New per run", "number", 0],
+  limit: ["New per day", "number", 0],
   wait1: ["1st wait (d)", "number", 1],
   wait2: ["2nd wait (d)", "number", 1],
   timezone: ["Time zone", "text"],
@@ -103,7 +103,7 @@ RunPreview.propTypes = {
   timezone: PropTypes.string.isRequired,
 };
 
-function ScheduleRow({ group, cap }) {
+function ScheduleRow({ group }) {
   const { data, save, request, busy } = useOutreach();
   const [changes, setChanges] = useState({});
   const [impact, setImpact] = useState(null);
@@ -112,15 +112,15 @@ function ScheduleRow({ group, cap }) {
   const schedule = { ...saved, ...changes };
   const before = data.forecasts[group] || {};
   const edited = Object.keys(changes).some((k) => saved[k] !== schedule[k]);
-  const preview = impact?.cap === cap && impact.data === data ? impact.result : null;
+  const preview = impact?.data === data ? impact.result : null;
   const patch = (change) => {
     setChanges((old) => ({ ...old, ...change }));
     setImpact(null);
   };
   async function simulate() {
     setLoading(true);
-    const result = await request("previewRun", { group, schedule, dailyCap: cap });
-    setImpact({ cap, result, data });
+    const result = await request("previewRun", { group, schedule });
+    setImpact({ result, data });
     setLoading(false);
   }
   async function apply() {
@@ -203,7 +203,7 @@ function ScheduleRow({ group, cap }) {
             <Button
               variant="contained"
               onClick={apply}
-              disabled={busy || loading || !edited || !preview || cap !== data.dailyCap}
+              disabled={busy || loading || !edited || !preview}
             >
               Save {groups[group]}
             </Button>
@@ -214,7 +214,7 @@ function ScheduleRow({ group, cap }) {
           {before.runs?.map((r) => dateLabel(r, saved.timezone)).join("  /  ") ||
             "No runs scheduled"}
         </Hint>
-        {(edited || cap !== data.dailyCap) && (
+        {edited && (
           <Alert severity="info" sx={{ mt: 1.5 }}>
             {preview
               ? "Projected introductions " +
@@ -227,13 +227,12 @@ function ScheduleRow({ group, cap }) {
                 preview.followups +
                 ". "
               : "Preview these changes before saving. "}
-            {cap !== data.dailyCap && "Save the daily cap before saving a schedule. "}
             Previous sends stay recorded.
           </Alert>
         )}
         {preview && (
           <RunPreview
-            key={JSON.stringify(schedule) + cap}
+            key={JSON.stringify(schedule)}
             preview={preview}
             timezone={schedule.timezone}
           />
@@ -244,25 +243,16 @@ function ScheduleRow({ group, cap }) {
 }
 ScheduleRow.propTypes = {
   group: PropTypes.string.isRequired,
-  cap: PropTypes.oneOfType([PropTypes.number, PropTypes.string]).isRequired,
 };
 
 export default function Scheduling() {
   const { data, save, busy } = useOutreach();
   const [mailbox, setMailbox] = useState({});
-  const { dailyCap, fallback } = { ...data, ...mailbox };
-  const changed = dailyCap !== data.dailyCap || fallback !== data.fallback;
+  const { fallback } = { ...data, ...mailbox };
+  const changed = fallback !== data.fallback;
   return (
     <>
       <Box sx={row}>
-        <Field
-          label="Daily mailbox cap"
-          type="number"
-          min={0}
-          sx={{ maxWidth: 230 }}
-          value={dailyCap}
-          onChange={(v) => setMailbox({ ...mailbox, dailyCap: v })}
-        />
         <Field
           label="Fallback first name"
           sx={{ maxWidth: 230 }}
@@ -271,9 +261,9 @@ export default function Scheduling() {
         />
         <Button
           variant="outlined"
-          disabled={busy || !changed || !fallback?.trim() || dailyCap === "" || dailyCap < 0}
+          disabled={busy || !changed || !fallback?.trim()}
           onClick={async () => {
-            if (await save("settings", { dailyCap, fallback }, "Mailbox settings saved."))
+            if (await save("settings", { fallback }, "Mailbox settings saved."))
               setMailbox({});
           }}
         >
@@ -282,14 +272,14 @@ export default function Scheduling() {
       </Box>
       <Box my={2}>
         <Hint>
-          One cap covers every stage and group. Due follow-ups take priority. Set new introductions
-          to zero to send only follow-ups. Pausing stops both. Overflow waits for the next run.
+          Each group sets its own daily limit for new introductions. Follow-ups do not use that limit.
+          Set new introductions to zero for follow-ups only. Pausing stops both.
         </Hint>
       </Box>
       <Box role="table" aria-label="Group schedules">
         <Box role="rowgroup">
           {activeGroups.map((g) => (
-            <ScheduleRow key={g} group={g} cap={dailyCap} />
+            <ScheduleRow key={g} group={g} />
           ))}
         </Box>
       </Box>
@@ -299,7 +289,7 @@ export default function Scheduling() {
         </Typography>
         <Hint>
           The SOR preset starts up to 17 conversations daily. With all three stages active, that can
-          reach 51 emails per day before the cap, assuming no replies or backlog. Applying a preset
+          reach 51 emails per day assuming no replies or backlog. Applying a preset
           keeps each group’s on/off setting.
         </Hint>
         <Box mt={1}>

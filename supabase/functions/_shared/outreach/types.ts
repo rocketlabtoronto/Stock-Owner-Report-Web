@@ -33,7 +33,6 @@ export type Contact = {
 export type Data = Record<string, any>;
 export type State = {
   paused: boolean;
-  dailyCap: number;
   fallback: string;
   schedules: Record<Group, Schedule>;
   templates: Record<Group, Template[]>;

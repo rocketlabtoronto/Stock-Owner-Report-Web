@@ -43,7 +43,6 @@ export function launchPlan(ctx: Context, s: State, group: Group, now: Date) {
     s.mail.crmBackoff > t
   )
     blockers.push("Check HubSpot properties and complete a contact sync.");
-  if (!s.dailyCap) blockers.push("Set a daily mailbox cap above zero in Scheduling.");
 
   // Simulate only the selected group. Publication, schedule and contact records stay untouched.
   const templates = slots.map((slot) => {
@@ -77,7 +76,7 @@ export function launchPlan(ctx: Context, s: State, group: Group, now: Date) {
   if (!expected) {
     if (!contacts.length) blockers.push("Add a contact to this group in HubSpot and sync.");
     else if (preview.introductions || preview.followups)
-      blockers.push("Review the introduction limit and available daily capacity in Scheduling.");
+      blockers.push("Review the group’s daily introduction quota in Scheduling.");
     else
       blockers.push(
         "Review Contacts for a valid email address, matching send history and a documented outreach basis."
@@ -94,7 +93,6 @@ export function launchPlan(ctx: Context, s: State, group: Group, now: Date) {
     sch.wait1,
     sch.wait2,
     sch.stages,
-    s.dailyCap,
     s.fallback,
     identity(ctx.env).footer,
     slots.map((slot) => slot.version),

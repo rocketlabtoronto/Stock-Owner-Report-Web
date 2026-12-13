@@ -193,7 +193,7 @@ test("admin, worker and research credentials are isolated, including token expir
   assert.equal((await send({ action: "claim" }, runner)).status, 400);
   advance(ADMIN_TOKEN_TTL_MS);
   assert.equal(
-    (await send({ action: "settings", dailyCap: 50, fallback: "there" }, admin)).status,
+    (await send({ action: "settings", fallback: "there" }, admin)).status,
     401
   );
 });
@@ -260,7 +260,7 @@ test("preview changes no state, invalid schedules are rejected, shortening never
   const { state, run } = setup();
   const schedule = { ...state.schedules.talks, limit: 0 };
   const before = structuredClone(state);
-  const preview = await run({ action: "previewRun", schedule, group: "talks", dailyCap: 0 });
+  const preview = await run({ action: "previewRun", schedule, group: "talks" });
   assert.equal(preview.runs.length, 3);
   assert.deepEqual(state, before);
   for (const patch of [
@@ -443,7 +443,6 @@ test("approval atomically publishes the saved stages for one group without dispa
 test("a stale review or failed preflight leaves templates and schedules untouched", async () => {
   for (const change of [
     (s) => (s.paused = true),
-    (s) => (s.dailyCap = 0),
     (s) => (s.schedules.talks.limit = 0),
     (s) => (s.contacts[5].sendcount = null),
     (s) => delete s.contacts[5].evidence,

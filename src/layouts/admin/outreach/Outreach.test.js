@@ -64,7 +64,6 @@ function mockDashboard() {
     live: false,
     writes: false,
     paid: false,
-    dailyCap: 17,
     fallback: "there",
     health: { hubspot: "Synced", outlook: "Disabled", ai: "No budget" },
     sender: "SOR <host@example.test>",
@@ -243,7 +242,6 @@ test("wait link focuses its correct control and requires a preview before changi
     expect.objectContaining({
       group: "talks",
       schedule: expect.objectContaining({ wait1: 8 }),
-      dailyCap: 17,
     })
   );
 });

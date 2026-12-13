@@ -337,27 +337,38 @@ test("Toronto daily recurrence covers both DST boundaries and one repeated local
   );
 });
 
-for (const cap of [10, 16]) {
-  test("follow-ups first and repeated workers respect daily cap " + cap, async () => {
-    const h = harness();
-    h.state.dailyCap = cap;
-    for (let i = 1; i <= 16; i++) h.add(i, i <= 4);
-    const before = structuredClone(h.state);
-    const plan = previewRun(h.state, "talks", h.now());
-    assert.deepEqual(h.state, before);
-    assert.equal(plan.introductions, 12);
-    assert.equal(plan.followups, 4);
-    assert.equal(plan.recipients.filter((r) => !r.reason).length, cap);
-    await h.ready();
-    for (let i = 0; i < 5; i++) await Promise.all([h.tick("mail"), h.tick("mail")]);
-    assert.equal(h.sent.length, cap);
-    assert.deepEqual(
-      h.sent.slice(0, 4).map((r) => r.subject),
-      Array(4).fill("Stage 2 for Alex")
-    );
-    assert.equal(new Set(h.sent.map((r) => r.toRecipients[0].emailAddress.address)).size, cap);
-  });
-}
+test("due follow-ups do not consume the group daily introduction quota", async () => {
+  const h = harness();
+  for (let i = 1; i <= 17; i++) h.add(i, i <= 4);
+  const before = structuredClone(h.state);
+  const plan = previewRun(h.state, "talks", h.now());
+  assert.deepEqual(h.state, before);
+  assert.equal(plan.introductions, 13);
+  assert.equal(plan.followups, 4);
+  assert.equal(plan.recipients.filter((r) => !r.reason).length, 16);
+  await h.ready();
+  for (let i = 0; i < 6; i++) await Promise.all([h.tick("mail"), h.tick("mail")]);
+  assert.equal(h.sent.filter((r) => r.subject === "Stage 1 for Alex").length, 12);
+  assert.equal(h.sent.filter((r) => r.subject === "Stage 2 for Alex").length, 4);
+  assert.equal(new Set(h.sent.map((r) => r.toRecipients[0].emailAddress.address)).size, 16);
+});
+
+test("the dashboard introduction quota is shared by same-day runs and resets next day", async () => {
+  const h = harness();
+  Object.assign(h.state.schedules.talks, { hours: 2, limit: 1 });
+  h.add(1);
+  h.add(2);
+  await h.deliver();
+  assert.equal(h.sent.length, 1);
+  h.step(2 * 60 * 60);
+  const preview = previewRun(h.state, "talks", h.now());
+  assert.match(preview.recipients.find((r) => r.id === "2").reason, /Introduction limit/);
+  await h.deliver();
+  assert.equal(h.sent.length, 1);
+  h.step(24 * 60 * 60);
+  await h.deliver();
+  assert.equal(h.sent.length, 2);
+});
 
 test("CRM failure only retries the absolute CRM write, respecting later status and counter", async () => {
   const h = harness();
@@ -538,33 +549,34 @@ test("ambiguous reply during queued follow-up stops mail without claiming a huma
   assert.equal(h.remote[1].properties.sor_outreach_status, "sent_awaiting_reply");
 });
 
-test("previews share the same daily capacity across different groups", () => {
+test("groups have independent dashboard introduction quotas in previews", () => {
   const h = harness();
   h.add(1);
   h.add(2);
   h.state.contacts["2"].group = "ria";
-  h.state.dailyCap = 1;
-  h.state.schedules.ria.enabled = true;
+  Object.assign(h.state.schedules.talks, { limit: 1 });
+  Object.assign(h.state.schedules.ria, { enabled: true, limit: 1 });
   h.state.templates.ria = structuredClone(h.state.templates.talks);
   assert.equal(previewRun(h.state, "talks", h.now()).recipients[0].reason, "");
-  assert.match(previewRun(h.state, "ria", h.now()).recipients[0].reason, /Daily cap/);
+  assert.equal(previewRun(h.state, "ria", h.now()).recipients[0].reason, "");
 });
 
-test("later RIA follow-up takes precedence over an earlier introduction under the same cap", async () => {
+test("a later due RIA follow-up never preempts an earlier Talks introduction", async () => {
   const h = harness();
   h.add(1);
   h.add(2, true).properties.sor_outreach_group = "ria";
   h.state.contacts[2].group = "ria";
   h.state.contacts[2].history[0].group = "ria";
-  h.state.dailyCap = 1;
-  h.state.schedules.ria.enabled = true;
+  h.state.schedules.talks.limit = 1;
+  Object.assign(h.state.schedules.ria, { enabled: true, limit: 0 });
   h.state.templates.ria = structuredClone(h.state.templates.talks);
   await h.deliver();
-  assert.equal(h.sent.length, 0);
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.sent[0].toRecipients[0].emailAddress.address, address(1));
   h.step(30 * 60);
   await h.deliver();
-  assert.equal(h.sent.length, 1);
-  assert.equal(h.sent[0].toRecipients[0].emailAddress.address, address(2));
+  assert.equal(h.sent.length, 2);
+  assert.equal(h.sent[1].toRecipients[0].emailAddress.address, address(2));
 });
 
 test("import retries reuse the HubSpot identity and preserve its existing data", async () => {

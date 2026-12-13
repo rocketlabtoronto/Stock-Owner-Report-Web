@@ -42,7 +42,6 @@ export function initialState(): State {
   }
   return {
     paused: true,
-    dailyCap: 17,
     fallback: "there",
     schedules,
     templates,
@@ -268,7 +267,6 @@ export async function adminAction(ctx: Context, b: Body) {
           s.paused = flag(b.paused);
           break;
         case "settings":
-          s.dailyCap = integer(b.dailyCap, 0, 1000);
           s.fallback = validateName(b.fallback);
           break;
         case "template":
@@ -288,7 +286,7 @@ export async function adminAction(ctx: Context, b: Body) {
   s.mail.allowOtherBasis = ctx.env("OUTREACH_ALLOW_OTHER_BASIS") === "true";
   switch (b.action) {
     case "dashboard": {
-      const { paused, dailyCap, fallback, schedules, templates } = s;
+      const { paused, fallback, schedules, templates } = s;
       const { sender, footer } = identity(ctx.env);
       const forecasts = Object.fromEntries(
         ACTIVE.map((group) => {
@@ -311,7 +309,6 @@ export async function adminAction(ctx: Context, b: Body) {
       };
       return {
         paused,
-        dailyCap,
         fallback,
         schedules,
         templates,
@@ -329,7 +326,6 @@ export async function adminAction(ctx: Context, b: Body) {
       };
     }
     case "previewRun":
-      if (b.dailyCap !== undefined) s.dailyCap = integer(b.dailyCap, 0, 1000);
       if (b.schedule) scheduleUpdate(s, b, now, true);
       return previewRun(s, groupOf(b.group), now);
     case "preview": {

@@ -55,8 +55,7 @@ export default function SequenceLaunch({ group, editing }) {
         />
       </Box>
       <Hint>
-        Up to {limit} new introductions every {hours} hours · {data.dailyCap} emails per day across
-        all groups
+        Up to {limit} new introductions per day. Checks every {hours} hours. Follow-ups do not use this quota.
       </Hint>
       <Box component="details" sx={{ mt: 1, fontSize: 14 }}>
         <Box component="summary" sx={{ cursor: "pointer", fontWeight: 600 }}>
